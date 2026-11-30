@@ -462,7 +462,7 @@ registro fantasma de CHAVEZ CORDOVA.
 **Estado**: implementada · corrida real 05-nov-2026 (1 confirmado, 2
 descartados) · pendiente que el usuario decida si limpia el fantasma.
 
-### Propuesta · Un solo lector de texto del portal, y prohibir `document.body.innerText`
+### Propuesta · Un solo lector de texto del portal, y prohibir `document.body.innerText` — HECHA el 30-nov-2026
 
 **Quién la propone**: Claude · 07-sep-2026
 **Qué se vio**: el bot leyéndose a sí mismo ya rompió **tres** veces, cada una
@@ -483,7 +483,51 @@ clone, saque los nodos de la extensión y devuelva el texto; que **devuelva
 un banco que falle si aparece un `document.body.innerText` nuevo en `src/`.
 **Qué cuesta / qué rompe**: hay que revisar cada uso actual, y alguno puede
 depender del comportamiento viejo. Es una tarde, no cinco minutos.
-**Estado**: propuesta
+
+**Cómo quedó implementado (30-nov-2026).** `textoDelPortal(zonaOSelector)` en
+`01_utilidades_y_pdf.js`, junto a `esDeLaExtension()`/`soloDelPortal()`: oculta
+un instante (`display:none`, sin repintado real porque no hay lectura de
+layout entre ocultar y restaurar) todo lo que `esDeLaExtension()` reconoce
+como nuestro dentro de la zona, lee `innerText` de lo que queda, y lo
+restaura. Sin selector usa `document.body`; con un selector que no encuentra
+nada, devuelve `null` — exactamente lo que pedía esta propuesta, en vez de
+caer al body por default.
+
+Revisé los **12 sitios** que todavía leían `document.body.innerText` a mano
+(`03_ingreso_y_sesion.js`, `06_panel_interfaz.js`, `07_navegacion_sri.js`,
+`01_utilidades_y_pdf.js`) y los pasé a `textoDelPortal()`, uno por uno — no
+fue mecánico: dos de los doce eran bugs reales, no sólo riesgo teórico:
+
+1. **El guardia "no subo un anexo al contribuyente equivocado"**
+   (`anexosIceSubirArchivo` en `07_navegacion_sri.js`) comparaba el RUC leído
+   de la pantalla contra el RUC leído de la pantalla — ambos de
+   `document.body.innerText`. Si el HUD mostraba el RUC de OTRO cliente (el
+   que el bot tiene en cola para después), ese RUC podía ser el primer
+   `\d{13}` del texto y colarse como si fuera el de la pantalla real, dejando
+   el guardia de seguridad sin nada que comparar de forma independiente.
+2. **La detección de cambio de cliente al despertar** (el listener de
+   `chrome.storage.onChanged` en `03_ingreso_y_sesion.js`) reimplementaba a
+   mano, sin la protección, la misma pregunta que `_rucEnPantalla()` ya
+   resolvía mejor (escopada al topbar `#id_nombre_razon_social`) dos
+   funciones más abajo, en el mismo archivo. Ahora llama a `_rucEnPantalla()`
+   en vez de reimplementar, y esa función también usa `textoDelPortal()` en
+   su propio camino de respaldo cuando no encuentra el topbar.
+
+El resto (el escáner de obligaciones del perfil, la extracción del CEP/
+comprobante, el detector de "seleccione perfil", las tres esperas de tabla de
+Comprobantes Recibidos) eran riesgo teórico — nunca se vio el síntoma en
+producción hasta hoy — pero el cambio es monótono: sólo puede *reducir*
+falsos positivos (nunca agrega texto nuevo, sólo saca el nuestro), así que no
+hacía falta portal real para confiar en cada uno.
+
+Agregué una sección nueva al banco `tests/login.html` (la F, 7
+comprobaciones) probando `textoDelPortal()` directamente: que saca el HUD y
+deja el texto del portal, que un selector inexistente da `null` en vez de
+caer al body, y el caso puntual del punto 1 (dos RUC de 13 dígitos en
+pantalla, uno del HUD y uno del portal — el primer match ya es el correcto).
+Verificado: `node --check`, `npm run build` (`3.7.15+20261130.0737`) y los 28
+bancos — **983/983** (976 + las 7 nuevas), nada se rompió.
+**Estado**: hecha.
 
 ### Propuesta · Que el 📐 se dispare solo cuando el portal reclama un casillero — HECHA (fecha exacta sin registrar, encontrada implementada el 11-sep-2026)
 

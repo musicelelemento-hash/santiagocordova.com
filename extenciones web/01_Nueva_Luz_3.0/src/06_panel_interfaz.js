@@ -1127,7 +1127,7 @@ class SriAssistantPanel {
         }
 
         const tryScan = async (retryCounter = 0) => {
-            const bodyText = document.body.innerText;
+            const bodyText = (typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '';
             const monthNames = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 
             // 🚀 ELITE: Si estamos en perfil y no hay rastro de obligaciones, intentar expandir
@@ -4274,7 +4274,9 @@ class SriAssistantPanel {
                     if (m) return m[1];
                 }
             }
-            const bodyTxt = document.body ? (document.body.innerText || document.body.textContent || '') : '';
+            // Sin el HUD: un RUC o un período mostrado en el panel caen justo en el
+            // rango de 10-20 dígitos que busca el "matchGen" de abajo.
+            const bodyTxt = ((typeof textoDelPortal === 'function' ? textoDelPortal() : (document.body && document.body.innerText)) || '');
             const match = bodyTxt.match(/(?:comprobante|cep|adhesi[oó]n|tr[aá]mite|declaraci[oó]n\s+n[uú]mero)[:\s#]+(\d{10,20})/i);
             if (match) return match[1];
             const matchGen = bodyTxt.match(/\b\d{12,18}\b/);

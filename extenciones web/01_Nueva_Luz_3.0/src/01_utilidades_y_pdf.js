@@ -797,6 +797,51 @@ function soloDelPortal(lista) {
   return Array.from(lista || []).filter((el) => !esDeLaExtension(el));
 }
 
+/**
+ * El texto de una zona del portal, sin lo que dibuja la propia extensión.
+ *
+ * `document.body.innerText` incluye el HUD, el panel y el cajón 🧰 — leer
+ * eso de vuelta y creer que es lo que dice el SRI ya mordió tres veces
+ * (modales, login, período: ver AGENTS.md §2/§2c). Esto es la versión que
+ * no se puede leer a sí misma: oculta un instante (display:none, sin
+ * repintado real porque no hay lectura de layout entre ocultar y
+ * restaurar) todo lo que `esDeLaExtension()` reconoce como nuestro dentro
+ * de la zona, lee `innerText` de lo que queda, y lo devuelve a su lugar.
+ *
+ * @param {string|Element} [zonaOSelector] Un selector o un elemento. Sin
+ *   nada, usa `document.body`. Si el selector no encuentra nada, devuelve
+ *   `null` — nunca cae a leer el body entero por default: ésa es
+ *   justamente la trampa que esto existe para evitar.
+ * @returns {string|null}
+ */
+function textoDelPortal(zonaOSelector) {
+  let zona;
+  if (!zonaOSelector) {
+    zona = document.body;
+  } else if (typeof zonaOSelector === 'string') {
+    zona = document.querySelector(zonaOSelector);
+  } else {
+    zona = zonaOSelector;
+  }
+  if (!zona) return null;
+
+  const propios = Array.from(zona.querySelectorAll(
+    '[data-sc-ui], #sri-loop-hud, #sri-assistant-panel-root, #sri-elite-panel, #sri-smart-hub, #sri-main-toast'
+  ));
+  const restaurar = [];
+  try {
+    propios.forEach((el) => {
+      restaurar.push([el, el.style.display]);
+      el.style.display = 'none';
+    });
+    return zona.innerText || '';
+  } catch (e) {
+    return null;
+  } finally {
+    restaurar.forEach(([el, prev]) => { el.style.display = prev; });
+  }
+}
+
 function esVisible(el) {
   if (!el) return false;
   const cs = getComputedStyle(el);
@@ -2841,7 +2886,7 @@ const SUPABASE_URL = SC_SUPABASE_URL;
         storageTier: storageProvider === "cloudflare_r2" ? "Cloudflare R2 ($0 Egress)" : "Supabase Storage",
         // Métricas extraídas y mapeadas para la app web
         sriId:
-          (document.body.innerText.match(/CEP.*?(\d{10,})/i) || [])[1] || "",
+          (((typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '').match(/CEP.*?(\d{10,})/i) || [])[1] || "",
 
         // Ventas: Extraídas directamente de los casilleros del formulario (401, 403, 404, 405, 421, 422, 424)
         ventas15: ventasData.base15 || 0,
@@ -3712,7 +3757,7 @@ function _sriClasificarError(txt) {
  */
 function _sriPantallaSeleccionPerfil() {
     try {
-        const txt = String((document.body && document.body.innerText) || '').slice(0, 5000);
+        const txt = ((typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '').slice(0, 5000);
         if (!/seleccione\s+(perfil|establecimiento|empresa|contribuyente|sucursal)/i.test(txt)) return false;
         const sel = document.querySelector('select');
         if (sel && sel.options && sel.options.length > 1) {

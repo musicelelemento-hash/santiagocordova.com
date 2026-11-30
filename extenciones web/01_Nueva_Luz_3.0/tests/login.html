@@ -93,6 +93,41 @@
   d=loQueDiceElFormularioDeAcceso();
   push('no se toma un error ajeno al login', d.aviso, '');
 
+  // ══ F · textoDelPortal(): el lector único, sin el HUD ═══════════════════
+  sec('F · textoDelPortal() saca lo nuestro antes de leer');
+  // Encontrado el 30-nov-2026 auditando los ~12 sitios que todavía leían
+  // document.body.innerText a mano: el guardia de "no subir un anexo al
+  // contribuyente equivocado" (07_navegacion_sri.js) comparaba el RUC leído
+  // de la pantalla contra sí mismo — y si el HUD mostraba el RUC de OTRO
+  // cliente (el que el bot tiene en cola), el guardia podía no detectarlo.
+  P.innerHTML = '<div id="sri-loop-hud">Declarando a 👤 RUC: 1111111111001</div>' +
+                '<div id="id_nombre_razon_social">CONTRIBUYENTE REAL · RUC 2222222222001</div>';
+  push('el body entero SÍ tiene los dos RUC',
+       (document.body.innerText.match(/\d{13}/g) || []).length >= 2, true);
+  const limpio = textoDelPortal();
+  push('textoDelPortal() no trae el RUC del HUD',
+       /1111111111001/.test(limpio), false);
+  push('pero sí trae el del portal',
+       /2222222222001/.test(limpio), true);
+  // El HUD se restaura: esto no es una lectura destructiva.
+  push('el HUD sigue en el DOM después de leer',
+       !!document.getElementById('sri-loop-hud'), true);
+  push('y sigue visible (no quedó en display:none)',
+       document.getElementById('sri-loop-hud').style.display !== 'none', true);
+
+  // Una zona que no existe: null, nunca un body entero por default.
+  push('selector inexistente devuelve null, no cae al body',
+       textoDelPortal('#esto-no-existe-en-ningun-lado'), null);
+
+  // Dos RUC de 13 dígitos en pantalla (uno nuestro, uno del portal): el
+  // primer match de /(\d{13})/ sobre el body crudo sería el del HUD si
+  // el HUD queda primero en el DOM — el caso real que rompía el guardia.
+  const m = /(\d{13})/.exec(textoDelPortal());
+  push('el primer RUC que se lee ya es el del portal, no el del HUD',
+       m && m[1], '2222222222001');
+
+  P.innerHTML='';
+
   P.innerHTML='';
   const fallos=ok.filter(x=>!x).length;
   document.getElementById('out').textContent=

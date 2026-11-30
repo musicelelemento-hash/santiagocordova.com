@@ -1564,3 +1564,35 @@ Marqué la propuesta como **descartada, con el motivo por escrito** (regla de la
 propuesta descartada se deja escrita con el motivo"), en vez de dejarla abierta para que
 otra IA la vuelva a proponer y la vuelva a descartar. No se tocó ninguna línea de código de
 `Proveedores` ni de `pintarProveedores()`.
+
+## 2026-11-30 (tercera pasada) — textoDelPortal(): cierra la propuesta del 07-sep, y encontró dos bugs reales
+
+Retomé la propuesta abierta más grande que quedaba en `.agents/AGENTS.md` §0c: un lector
+único de texto del portal que no se lea a sí mismo, para reemplazar los sitios que seguían
+usando `document.body.innerText` a mano (el bot ya se leyó a sí mismo tres veces antes:
+modales, login, período).
+
+Construí `textoDelPortal(zonaOSelector)` en `01_utilidades_y_pdf.js`, junto a
+`esDeLaExtension()`: oculta un instante todo lo que reconoce como nuestro, lee `innerText`
+de lo que queda, y restaura — nunca cae al body por default (devuelve `null` si el
+selector no existe). Después revisé, uno por uno, los **12 sitios** que todavía leían
+`document.body.innerText` directo en `src/` (no fue mecánico: los revisé con lo que hacía
+cada uno antes de tocarlos).
+
+**Dos no eran riesgo teórico, eran bugs reales:**
+
+1. El guardia de "no subo un anexo al contribuyente equivocado" en
+   `anexosIceSubirArchivo()` (`07_navegacion_sri.js`) comparaba el RUC de la pantalla
+   contra sí mismo — las dos lecturas venían de `document.body.innerText`. Si el HUD
+   mostraba el RUC de otro cliente en cola, ese RUC podía colarse como si fuera el real y
+   el guardia dejaba de proteger nada.
+2. El listener de cambio de cliente (`chrome.storage.onChanged` en
+   `03_ingreso_y_sesion.js`) reimplementaba a mano, sin protección, la misma pregunta que
+   `_rucEnPantalla()` ya resolvía mejor (escopada al topbar) dos funciones más abajo en el
+   mismo archivo. Ahora llama a esa función en vez de reimplementarla.
+
+Agregué una sección nueva a `tests/login.html` (la F, 7 comprobaciones) que prueba
+`textoDelPortal()` directo y reproduce el caso del punto 1 con dos RUC de 13 dígitos en
+pantalla. Verificado: `node --check`, `npm run build` (`3.7.15+20261130.0737`) y los 28
+bancos — **983/983** (976 + las 7 nuevas), nada se rompió. Marqué la propuesta como hecha
+en `.agents/AGENTS.md` §0c, con el detalle de los dos bugs reales.

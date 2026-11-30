@@ -5740,13 +5740,18 @@ async function subirAnexoIceActual() {
     let ruc = pendiente && pendiente.ruc;
     let anio = pendiente && pendiente.anio;
     let mes = pendiente && pendiente.mes;
+    // El texto SIN lo que dibuja la extensión: si no, el RUC que muestra el
+    // HUD (del cliente que el bot tiene en cola) puede leerse como si fuera
+    // el RUC de la pantalla, y la comprobación de abajo deja de proteger
+    // contra subir el anexo al contribuyente equivocado.
+    const textoPantalla = (typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '';
     if (!ruc) {
-        const m = /(\d{13})/.exec((document.body.innerText || '').slice(0, 6000));
+        const m = /(\d{13})/.exec(textoPantalla.slice(0, 6000));
         if (m) ruc = m[1];
     }
     if (!ruc) return { ok: false, mensaje: 'No pude detectar el RUC del contribuyente en esta pantalla.' };
     // 🛡️ Seguridad: si la pantalla muestra OTRO RUC, no se sube nada.
-    const rucPantalla = (String((document.body && document.body.innerText) || '').slice(0, 8000).match(/(\d{13})/) || [])[1] || '';
+    const rucPantalla = (textoPantalla.slice(0, 8000).match(/(\d{13})/) || [])[1] || '';
     if (rucPantalla && rucPantalla !== String(ruc)) {
         return { ok: false, mensaje: 'La pantalla de Anexos es de ' + rucPantalla + ', no de ' + ruc + '. No subo un anexo de otro cliente.' };
     }

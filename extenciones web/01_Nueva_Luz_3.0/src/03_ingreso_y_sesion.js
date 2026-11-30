@@ -1538,7 +1538,8 @@ async function ejecutarAccionPendiente(items) {
 
         // Fase 2: Extraer Facturas
         if (currentAction === 'turbo_step2_extraer_facturas') {
-            await waitFor(() => document.querySelectorAll('td').length > 5 && document.body.innerText.includes('RUC'), 20000, 'Tabla Facturas');
+            await waitFor(() => document.querySelectorAll('td').length > 5 &&
+                ((typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '').includes('RUC'), 20000, 'Tabla Facturas');
             if (window.sriAssistant) window.sriAssistant.log('📊 Extrayendo facturas automáticamente...');
             const res = await extraerTodasLasFacturas();
             await GhostMemory.set('facturas', res);
@@ -1607,7 +1608,8 @@ async function ejecutarAccionPendiente(items) {
 
         // Fase 4: Extraer Retenciones
         if (currentAction === 'turbo_step4_extraer_retenciones') {
-            await waitFor(() => document.querySelectorAll('td').length > 5 && document.body.innerText.includes('Comprobante'), 10000, 'Tabla Retenciones');
+            await waitFor(() => document.querySelectorAll('td').length > 5 &&
+                ((typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '').includes('Comprobante'), 10000, 'Tabla Retenciones');
             if (window.sriAssistant) window.sriAssistant.log('📊 Extrayendo retenciones automáticamente...');
             const res = await extraerTodasLasRetenciones();
             await GhostMemory.set('retenciones', res);
@@ -1653,7 +1655,8 @@ async function ejecutarAccionPendiente(items) {
 
         // Fase 6: Extraer Notas de Crédito (NUEVO)
         if (currentAction === 'turbo_step6_extraer_notas_credito') {
-            await waitFor(() => document.querySelectorAll('td').length > 5 && document.body.innerText.includes('RUC'), 10000, 'Tabla Notas Crédito');
+            await waitFor(() => document.querySelectorAll('td').length > 5 &&
+                ((typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '').includes('RUC'), 10000, 'Tabla Notas Crédito');
             if (window.sriAssistant) window.sriAssistant.log('📊 Extrayendo Notas de Crédito automáticamente...');
             const res = await extraerTodasLasNotasCredito();
             await GhostMemory.set('notasCredito', res);
@@ -2333,7 +2336,8 @@ async function autoLlenarBusqueda(data) {
             const numeroCeldas = document.querySelectorAll('td').length;
             const tieneFilasReales = filasConDatos.length > 0 && Array.from(filasConDatos).some(r => r.querySelectorAll('td').length >= 3);
 
-            if (tieneFilasReales || (numeroCeldas > 10 && document.body.innerText.includes('Clave de Acceso'))) {
+            if (tieneFilasReales || (numeroCeldas > 10 &&
+                ((typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '').includes('Clave de Acceso'))) {
                 log.info(`✅ [SRI] Tabla con datos detectada (Filas: ${filasConDatos.length}, Celdas: ${numeroCeldas}).`);
                 if (window.sriAssistant) {
                     window.sriAssistant.log(`✅ Comprobantes encontrados en el portal SRI.`);
@@ -2929,7 +2933,10 @@ function initLoginCockpitWatcher() {
                                 document.getElementById('id_nombre_razon_social') ||
                                 document.querySelector('.sri-icon-cerrar-sesion') ||
                                 /\/contribuyente\/perfil/i.test(location.href));
-                            const rucEnPantalla = (String((document.body && document.body.innerText) || '').slice(0, 6000).match(/(\d{13})/) || [])[1] || '';
+                            // Antes esto leía document.body.innerText a mano: el mismo RUC
+                            // que muestra el HUD del cliente en cola podía leerse como si
+                            // fuera el de la pantalla real. _rucEnPantalla() ya resuelve esto.
+                            const rucEnPantalla = (typeof _rucEnPantalla === 'function' ? _rucEnPantalla() : '') || '';
                             if (enLogin && typeof executeLogin === 'function') {
                                 log.info('🔑 [WAKE] Credenciales de ' + nuevo.ruc + ' llegaron con la página abierta: entrando…');
                                 SafeStorage.set({ sri_master_switch_on: true, sriAutomationPaused: false }).then(() => {
@@ -2978,7 +2985,12 @@ function _rucEnPantalla() {
     try {
         const nombre = document.getElementById('id_nombre_razon_social');
         const zona = nombre && nombre.closest ? (nombre.closest('div') || document.body) : document.body;
-        const txt = String((zona && zona.innerText) || '').slice(0, 6000);
+        // Si el ámbito terminó siendo el body entero (no se encontró el
+        // nombre/razón social), hay que sacar el HUD antes de leer: si no,
+        // un RUC mostrado en el panel puede leerse como el de la pantalla.
+        const txt = zona === document.body
+            ? ((typeof textoDelPortal === 'function' ? textoDelPortal() : document.body.innerText) || '').slice(0, 6000)
+            : String((zona && zona.innerText) || '').slice(0, 6000);
         const m = txt.match(/(\d{13})/);
         return m ? m[1] : '';
     } catch (e) { return ''; }
