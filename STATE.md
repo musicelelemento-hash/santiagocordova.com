@@ -1541,3 +1541,26 @@ Dejé anotado en `.agents/AGENTS.md` §0c que el botón "Ir a declaración" de e
 armaba un flujo de auto-declaración completo que nadie conectó — si eso se quiere, es una
 decisión de producto nueva (reconectarla con su propio llamador y pruebas), no la limpieza
 que pedía esta entrada.
+
+## 2026-11-30 (segunda pasada) — pintarProveedores(): auditada la propuesta del 06-nov, descartada con evidencia
+
+Seguí con la siguiente propuesta abierta de `.agents/AGENTS.md` §0c ("pintarProveedores()
+reimplementa a mano lo que porQueDecidir() y pendientes() ya resuelven"). Antes de tocar
+nada, leí las tres funciones (`Proveedores.todos`, `._resolver`, `.porQueDecidir`,
+`.pendientes`, `.sugerencias`) y `pintarProveedores()` completa.
+
+**No había nada que arreglar, y cambiarlo habría sido peor.** `todos(rucCliente)` ya le
+pega a cada fila su `.decision` vía el mismo `_resolver()` privado que usa
+`porQueDecidir()` por dentro — los dos caminos de decisión YA pasan por el mismo embudo,
+no hay drift posible ahí. Lo que `porQueDecidir()` aporta de más (avisos en texto) ya está
+en el panel por otro camino (banners agregados + chips por fila + `Proveedores.sugerencias()`,
+una tercera función que la propuesta de noviembre no mencionaba). Y cambiar a
+`pendientes()` habría sido un retroceso real: esa función sólo trae `deducible === null`,
+mientras que `filasBase` fue ampliado a propósito el 05-nov-2026 para incluir el perfil
+histórico completo del cliente — perderlo habría sido la clase de regresión silenciosa que
+este proyecto más se cuida de evitar.
+
+Marqué la propuesta como **descartada, con el motivo por escrito** (regla de la §0a: "una
+propuesta descartada se deja escrita con el motivo"), en vez de dejarla abierta para que
+otra IA la vuelva a proponer y la vuelva a descartar. No se tocó ninguna línea de código de
+`Proveedores` ni de `pintarProveedores()`.

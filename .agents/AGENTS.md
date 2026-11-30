@@ -136,7 +136,7 @@ dejá dicho qué agregaste.
 > Formato en la §0a. Lo que está acá **no está hecho**: es lo que una IA vio y
 > dejó anotado para que lo decida el usuario, u otra IA con más contexto.
 
-### Propuesta · `pintarProveedores()` reimplementa a mano lo que `porQueDecidir()` y `pendientes()` ya resuelven
+### Propuesta · `pintarProveedores()` reimplementa a mano lo que `porQueDecidir()` y `pendientes()` ya resuelven — DESCARTADA el 30-nov-2026
 
 **Quién la propone**: Claude · 06-nov-2026, en una auditoría del panel 🏷️
 (`src/07_navegacion_sri.js`, no `06_panel_interfaz.js` — ver la corrección del
@@ -159,7 +159,47 @@ sesión. Bajo riesgo en teoría (las dos funciones ya están probadas por
 separado), pero el panel es justo donde se decide a qué casillero va cada
 compra — cualquier cambio acá necesita su propia pasada de pruebas antes de
 darlo por bueno.
-**Estado**: propuesta.
+
+**Por qué se descarta, con evidencia (30-nov-2026).** Antes de tocar nada
+leí las dos funciones a fondo y lo que encontré cambia la propuesta:
+
+1. **El miedo real —que la regla de «¿da crédito?» se desincronice— ya no
+   existe.** `Proveedores.todos(rucCliente)` (línea 3146 de
+   `02_servicios_y_memoria.js`) ya le pega a cada fila su `.decision` llamando
+   a `this._resolver(base[r], rc)` — el MISMO método privado que usa
+   `porQueDecidir()` por dentro (línea 2862). `pintarProveedores()` llama a
+   `Proveedores.todos(rucCli)` (línea 2756), así que el `p.decision` de cada
+   fila YA es la decisión resuelta para este cliente, no la global a secas.
+   Los dos caminos ya pasan por el mismo embudo (`_resolver()`); no hay dos
+   lógicas de decisión que puedan desincronizarse, sólo dos formas de
+   *mostrarla*.
+2. **Lo que `porQueDecidir()` agrega de más son avisos en texto** (5%, tarifa
+   sin reconocer, estado SRI, actividad del cliente desconocida) **que el
+   panel ya muestra, por otro camino**: `alerta5`/`alertaEstado` como
+   banners agregados, `chapaTarifa`/`bandera` por fila, y `bandaCliente` para
+   la actividad — y además, desde que se agregó el 💡 (línea 3042), cada fila
+   YA llama a `Proveedores.sugerencias()` (una tercera función que la
+   propuesta original no mencionaba, probablemente porque se agregó después).
+   No hay información ausente, hay dos vocabularios distintos para la misma
+   información.
+3. **Llamar a `pendientes()` sería un RETROCESO, no una mejora.** Esa función
+   sólo devuelve proveedores con `deducible === null` (sin clasificar a
+   secas). Pero el `filasBase` de `pintarProveedores()` fue ampliado
+   deliberadamente el 05-nov-2026 (ver §7 «Agregado por cliente» más abajo)
+   para incluir TAMBIÉN los proveedores históricos de este cliente aunque ya
+   tengan una decisión — «la lista ya no es sólo una cola de pendientes, es su
+   perfil de compras» — y para ordenar por plata y período de ESTE cliente
+   usando `Proveedores.deCliente()`, que `pendientes()` ni toca. Cambiar a
+   `pendientes()` le haría perder esa vista ya construida y probada.
+
+**Conclusión**: el refactor que proponía esta entrada arriesgaba una
+regresión real (punto 3) para resolver una duplicación que, mirada de cerca,
+ya no existe donde importa (punto 1) — sólo en cómo se redacta el aviso
+(punto 2), que es una diferencia cosmética, no una de las que `AGENTS.md`
+pide blindar con «un commit, un tema». No se tocó ninguna línea de
+`pintarProveedores()` ni de `Proveedores`.
+**Estado**: descartada — el riesgo (perder el perfil histórico por cliente)
+supera la ganancia (unificar un texto que no estaba desincronizado).
 
 ### Propuesta · Terminar la tanda H de `INFORME_FLOTANTES_2026-11.md` (un solo toast)
 
