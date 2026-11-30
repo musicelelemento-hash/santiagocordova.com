@@ -210,16 +210,41 @@ Chromium headless de arriba, aparte).
 `z-index`, ningún selector ni paso del flujo de envío se tocó.
 **Estado**: tanda G hecha el 25-nov-2026.
 
-**Lo que sigue abierto — tanda H (un solo toast).** `#sri-main-toast`
-(`06_panel_interfaz.js:1058`, índigo, respeta `prefers-reduced-motion`) y
-`#sri-elite-toast` (`07_navegacion_sri.js:5086`) son dos implementaciones de
-`showEliteToast` con estilos distintos; ambas ya quedaron en `--sc-z-toast`, así que el
-cruce de capas (F1) está resuelto, pero **la duplicación sigue**: según qué ruta dispare
-el aviso, sale con otro diseño. Unificarlas es un cambio de comportamiento (hay que
-revisar cada llamador de `showEliteToast` en los dos archivos y decidir cuál delega en
-cuál) y no sólo un valor de estilo — por eso queda aparte, con su propia pasada de
-pruebas, y no se mezcló con la tanda G.
-**Estado**: propuesta.
+**Tanda H — HECHA el 30-nov-2026, y no era lo que el informe decía.**
+`INFORME_FLOTANTES_2026-11.md` daba por hecho que había dos implementaciones **vivas**
+de `showEliteToast` con estilos distintos, cada una disparada por alguna ruta del
+código. Antes de unificarlas revisé quién llama a cada una, con
+`grep -n "showEliteToast" src/*.js` y filtrando por `this.`/`sriAssistant.`, y el
+resultado fue otro: **sólo una está viva.**
+
+Todos los llamadores — sin excepción, en los 8 archivos de `src/` — invocan
+`window.sriAssistant.showEliteToast(...)` o `this.showEliteToast(...)`, que resuelve
+siempre al método de la clase (`06_panel_interfaz.js:1040`, pinta `#sri-main-toast`).
+La función global `function showEliteToast(data, workflowPeriod)` de
+`07_navegacion_sri.js:5066` — la que pintaba `#sri-elite-toast`, con el resumen de
+facturas/retenciones/NC y un botón «Ir a declaración» — **nunca se llama por su
+nombre sin prefijo en ningún lugar del bundle**, ni desde `background.js`,
+`popup.js`, `options.js` o `bridge_content.js`. Tampoco la toca ningún banco
+(`grep -rn "showEliteToast\|sri-elite-toast" tests/` → nada). Es código que quedó
+desconectado en algún refactor y el informe la contó como una ruta activa porque
+tenía estilo propio, no porque algo la disparara.
+
+No había «duplicación» para resolver con un cambio de comportamiento — no hacía
+falta decidir cuál delega en cuál, ni tocar ningún llamador real: se borró la función
+muerta entera (142 líneas) y el comentario que la encabezaba. `#sri-elite-toast` no
+queda referenciado en ningún otro lugar de `src/`. Verificado: `node --check` en los
+11 módulos, `npm run build` (`3.7.15+20261130.0725`) y los 28 bancos de `tests/` —
+**976/976, el mismo número de antes** (ningún banco probaba esta función, así que
+borrarla no bajó ni subió el contador).
+
+**Lo que no se tocó, a propósito**: el botón «Ir a declaración» de la función muerta
+armaba un flujo de auto-declaración completo (`SafeStorage.set` con
+`autoDeclaration: true` + navegación a `SRI_PUENTE_FORMULARIO_IVA`) que parece
+pensado para un «un toque y arranca a declarar» después de extraer. Si eso es algo
+que todavía se quiere, es una decisión de producto nueva — reconectar una función que
+nadie llama hoy, con su propio llamador y su propia pasada de pruebas — no la limpieza
+de código muerto que pedía esta entrada.
+**Estado**: hecha.
 
 ### Propuesta · Botón «probar claves» — HECHA el 11-sep-2026, sin corrida real todavía
 

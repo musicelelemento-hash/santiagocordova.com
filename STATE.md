@@ -1516,3 +1516,28 @@ capas, por eso la verificación aparte con Chromium).
 ya quedan en el mismo `--sc-z-toast`, pero siguen siendo dos nodos con estilos distintos.
 Unificarlas es tocar comportamiento (cada llamador, en dos archivos), no sólo un valor de
 estilo — queda en `.agents/AGENTS.md` §0c con su propia pasada de pruebas pendiente.
+
+## 2026-11-30 — Nueva Luz 3.0: tanda H cerrada — era código muerto, no una duplicación
+
+Retomé la tanda H (§0c de `.agents/AGENTS.md`) como parte del plan de avance que le pedí
+al líder. Antes de "unificar" las dos implementaciones de `showEliteToast`, mapeé quién
+llama a cada una: `grep -n "showEliteToast" src/*.js` filtrando `this.`/`sriAssistant.`.
+
+**No había dos rutas vivas.** Los ~95 llamadores en los 8 archivos de `src/` van todos por
+`window.sriAssistant.showEliteToast(...)` o `this.showEliteToast(...)` — resuelven siempre
+al método de la clase (`06_panel_interfaz.js:1040`, `#sri-main-toast`). La función global
+`showEliteToast(data, workflowPeriod)` de `07_navegacion_sri.js:5066` (`#sri-elite-toast`,
+con resumen de facturas/retenciones/NC y botón "Ir a declaración") **no la invoca nadie**
+por su nombre sin prefijo — ni `src/`, ni `background.js`/`popup.js`/`options.js`/
+`bridge_content.js`, ni ningún banco de `tests/`. El informe de noviembre la contó como
+una ruta activa por tener estilo propio, no porque algo la disparara.
+
+Borré la función muerta entera (142 líneas, con su comentario de cabecera). No tocó
+ningún llamador real porque no había ninguno. Verificado: `node --check` en los 11
+módulos, `npm run build` (`3.7.15+20261130.0725`) y los 28 bancos — **976/976**, mismo
+número que antes (nada la probaba, así que borrarla no movió el contador).
+
+Dejé anotado en `.agents/AGENTS.md` §0c que el botón "Ir a declaración" de esa función
+armaba un flujo de auto-declaración completo que nadie conectó — si eso se quiere, es una
+decisión de producto nueva (reconectarla con su propio llamador y pruebas), no la limpieza
+que pedía esta entrada.
