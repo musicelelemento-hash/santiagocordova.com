@@ -405,6 +405,10 @@ const SriExperiencia = {
             this._corrida.pausaDesde = null;
             // El cliente en curso no paga el tiempo que estuvo en pausa.
             this._corrida._tCliente = Date.now();
+            // Se persiste YA: si no, una recarga justo en este hueco (antes
+            // del próximo avance de cliente) restauraría un pausaDesde viejo
+            // que ya no es cierto, y el cronómetro restaría de más.
+            await this._persistir();
         }
 
         // ── pausa ──
