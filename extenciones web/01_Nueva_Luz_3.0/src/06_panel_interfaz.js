@@ -334,8 +334,26 @@ class SriAssistantPanel {
                 await sleep(1500);
 
                 if (info.ruc) {
-                    const now = new Date();
-                    const periodStr = `${now.getFullYear()}-${(now.getMonth()).toString().padStart(2, '0')}`;
+                    // Este detector corre cada 3s por el heartbeat, en paralelo
+                    // con initDeclarationSuccessWatcher() (cada ~2s), que mira la
+                    // MISMA pantalla de éxito y llama a finalizarPostEnvioSRI().
+                    // Sin esta bandera los dos archivaban la misma declaración
+                    // por separado — y encima con períodos distintos, porque el
+                    // cálculo de abajo tenía un bug propio (ver el comentario
+                    // siguiente). Quien llega primero pone la bandera; el otro
+                    // ya no vuelve a sincronizar.
+                    const flagState = await SafeStorage.get(['declaration_synced_flag']);
+                    if (flagState.declaration_synced_flag) return;
+                    await SafeStorage.set({ declaration_synced_flag: true });
+
+                    // Período canónico: antes esto armaba el período con el MES
+                    // DE HOY (no el que se declaró) y además sin sumarle 1 a
+                    // getMonth() (0-indexado) — enero salía archivado como
+                    // "AAAA-00", y el resto de los meses, corridos uno. Es la
+                    // misma familia de bug que ya costó caro con el período de
+                    // archivo (AGENTS.md §2c): el comprobante se guardaba bien,
+                    // pero bajo la clave de otro mes en Supabase/R2.
+                    const periodStr = await this.getCanonicalPeriodStr();
                     try {
                         const cacheRes = await chrome.storage.local.get(['sc_clients_cache']);
                         let cacheList = cacheRes.sc_clients_cache || [];
