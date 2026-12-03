@@ -1056,7 +1056,11 @@ const SriLoopHUD = {
             ev.stopPropagation();
             const btn = ev.currentTarget;
             const previo = btn.textContent;
-            btn.innerHTML = SC_ICONOS.alert + '<span>' + lista.length + '</span>';
+            // Antes decía `lista.length`, una variable que no existe en este
+            // scope: el click tiraba ReferenceError antes de llegar al try y
+            // SriLoop.mesQueFalta() nunca se llamaba. "🎯 Mes que falta" no
+            // funcionaba nunca. Mismo patrón de "ocupado" que usa 🧾 (slh-pdfs).
+            btn.textContent = '⏳';
             try {
                 const r = await SriLoop.mesQueFalta();
                 if (r.encontrado) {
