@@ -3993,7 +3993,14 @@ async function marcarSesionDetectada(ruc, nombre) {
         const url = (typeof SC_SUPABASE_URL !== 'undefined' ? SC_SUPABASE_URL : cfg.SUPABASE_URL) || '';
         const key = cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_KEY || '';
         if (!url || !key) return;
-        const cab = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+        // 03-dic-2026: única de las 5 construcciones de `cab` en este archivo
+        // que mandaba la llave pública cruda como Bearer en vez de pasar por
+        // scBearer() — que, con sesión del estudio abierta (ScSesion), debe
+        // mandar el access token del usuario para que Supabase responda como
+        // `authenticated`, no como `anon`. Sin esto, si algún día se cierran
+        // las tablas para `anon` (pendiente §0b del AGENTS.md), este PATCH
+        // quedaría rechazado aunque el resto de la sincronización funcione.
+        const cab = { apikey: key, Authorization: 'Bearer ' + (await scBearer(key)), 'Content-Type': 'application/json' };
         const rc = await fetch(`${url}/rest/v1/clients?ruc=eq.${limpio}&select=id,tax_profile`, { headers: cab });
         const filas = rc.ok ? await rc.json() : [];
         const cliente = Array.isArray(filas) ? filas[0] : null;
