@@ -2479,20 +2479,16 @@ async function renderLoginCockpit(items) {
         });
     };
 
+    // 03-dic-2026: esta era una CUARTA copia del mismo filtro (las otras tres
+    // ya se habían unificado el 10-sep-2026 — ver AGENTS.md §9c), con el
+    // mismo default viejo: sin frecuencia marcada, `return true` al final.
+    // Esta isla es la que decide a quién ofrece el botón «Iniciar bucle» en
+    // el login — un cliente sin frecuencia marcada (uno de prueba, uno nuevo
+    // sin terminar de configurar) podía colarse en el lote automático de
+    // declaración. Delega en el único `isClientMensual` de 01.
     const isClientMensualLocal = (c) => {
-        if (!c || !c.ruc) return false;
-        if (c.isDeleted || c.is_deleted) return false;
-        if (c.isActive === false || c.is_active === false) return false;
-        const tp = c.tax_profile || c.taxProfile || {};
-        const freq = (tp.ivaFrequency || c.iva_frequency || c.ivaFrequency || '').toLowerCase();
-        const reg = (c.regime || '').toLowerCase();
-        const type = (c.client_type || c.clientType || tp.clientType || '').toLowerCase();
-        if (type === 'solo_plan' || c.requires_declarations === false || tp.requiresDeclarations === false) return false;
-        if (freq === 'mensual') return true;
-        if (freq === 'semestral' || freq === 'ninguno' || freq === 'anual') return false;
-        if (reg.includes('popular')) return false;
-        if (reg.includes('emprendedor')) return false;
-        return true;
+        if (typeof isClientMensual === 'function') return isClientMensual(c);
+        return false;
     };
 
     const get9th = (ruc) => (!ruc || ruc.length < 9) ? 99 : (parseInt(ruc.charAt(8), 10) === 0 ? 10 : parseInt(ruc.charAt(8), 10));

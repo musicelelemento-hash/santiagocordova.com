@@ -2961,24 +2961,22 @@ class SriAssistantPanel {
             renderActiveList();
         };
 
-        const isClientMensual = (c) => {
-            if (!c) return false;
-            const tp = c.tax_profile || c.taxProfile || {};
-            const freq = (tp.ivaFrequency || c.iva_frequency || c.ivaFrequency || '').toLowerCase();
-            const reg = (c.regime || '').toLowerCase();
-            const type = (c.client_type || c.clientType || tp.clientType || '').toLowerCase();
-
-            if (type === 'solo_plan' || c.requires_declarations === false || tp.requiresDeclarations === false) return false;
-            if (freq.includes('ninguno') || freq.includes('anual') || reg.includes('popular')) return false;
-            if (freq.includes('semestral') || reg.includes('emprendedor')) {
-                return freq === 'mensual';
-            }
-            return true;
+        // 03-dic-2026: esta reimplementación LOCAL tapaba (shadowing, misma
+        // variable `const isClientMensual`) a la función global del 01 y
+        // tenía el default viejo que ya se había corregido en las otras tres
+        // copias el 10-sep-2026 (AGENTS.md §9c): sin frecuencia marcada,
+        // `return true` al final. Esta lista alimenta DIRECTO a
+        // `SriLoop.iniciar(queue, ...)` unas líneas más abajo — un cliente
+        // sin frecuencia marcada podía terminar declarado por el piloto
+        // automático del panel sin que nadie lo hubiera puesto en la lista.
+        const isClientMensualLocal = (c) => {
+            if (typeof isClientMensual === 'function') return isClientMensual(c);
+            return false;
         };
 
         try {
             let res = await chrome.storage.local.get(['sc_clients_cache']);
-            clients = (res.sc_clients_cache || []).filter(isClientMensual);
+            clients = (res.sc_clients_cache || []).filter(isClientMensualLocal);
             if (clients.length === 0) {
                 await fetchClientsFromSupabase();
             }
