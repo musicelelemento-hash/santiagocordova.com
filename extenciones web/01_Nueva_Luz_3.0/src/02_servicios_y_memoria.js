@@ -1213,8 +1213,15 @@ const SriLoop = {
         let yaDeclarado = false;
         if (clienteActual && clienteActual.ruc) {
             const p = loop.periodo || this.periodoPorDefecto();
-            const pStr = typeof p === 'string' ? p : `${p.year}-${String((p.monthIndex || 0) + 1).padStart(2, '0')}`;
-            const k = `${clienteActual.ruc}_${pStr}`;
+            // 03-dic-2026: la clave real la escribe SriLoop.marcarDeclarado()
+            // con `SriAuditor.clave()` (formato `RUC|AAAA-MM`). Esta función
+            // armaba su propia clave con guión bajo (`RUC_AAAA-MM`), que nunca
+            // coincide con ninguna entrada real de `sc_declaraciones_locales`
+            // — `yaDeclarado` quedaba siempre en `false` aunque el cliente ya
+            // hubiera declarado. Sin callers hoy (nada en la extensión invoca
+            // `obtenerEstadoRecuperacion()`), así que no movió plata ni rompió
+            // un lote; se corrige para cuando se conecte a una pantalla.
+            const k = SriAuditor.clave(clienteActual.ruc, p);
             yaDeclarado = !!decls[k];
         }
 
@@ -1248,11 +1255,12 @@ const SriLoop = {
         const st = await SafeStorage.get(['sc_declaraciones_locales']);
         const decls = st.sc_declaraciones_locales || {};
         const p = loop.periodo || this.periodoPorDefecto();
-        const pStr = typeof p === 'string' ? p : `${p.year}-${String((p.monthIndex || 0) + 1).padStart(2, '0')}`;
 
         while (idx < queue.length) {
             const c = queue[idx];
-            const k = `${c.ruc}_${pStr}`;
+            // Mismo arreglo que en obtenerEstadoRecuperacion(): la clave real
+            // es la de SriAuditor.clave() (pipe), no `RUC_periodo` con guión.
+            const k = SriAuditor.clave(c.ruc, p);
             if (decls[k]) {
                 log.info(`⏩ [BUCLE] Cliente ${c.name || c.ruc} ya completado previamente. Saltando a siguiente...`);
                 idx++;
@@ -1643,27 +1651,34 @@ const SriSincronizadorClaves = {
                 };
             }).filter(Boolean);
 
-            // 2. Incorporar clientes de la base que no estaban en la caché
-            for (const dbC of dbClients) {
-                if (!dbC.is_active) continue;
-                const yaEsta = cacheList.some(x => x && x.ruc === dbC.ruc.trim());
-                if (!yaEsta) {
-                    const pass = (dbC.sri_password || '').trim();
-                    cacheList.push({
-                        id: dbC.id,
-                        name: dbC.name || `Cliente ${dbC.ruc}`,
-                        ruc: dbC.ruc.trim(),
-                        password: pass,
-                        sri_password: pass,
-                        sriPassword: pass,
-                        tax_profile: dbC.tax_profile || { ivaFrequency: 'Mensual' },
-                        taxProfile: dbC.tax_profile || { ivaFrequency: 'Mensual' },
-                        regime: 'Régimen General',
-                        declarations: []
-                    });
-                    agregados++;
-                }
-            }
+            // 03-dic-2026: ANTES acá se incorporaban a la caché los clientes
+            // de Supabase que todavía no estaban en ella — y si el cliente no
+            // tenía `tax_profile` en la base, se le INVENTABA
+            // `ivaFrequency: 'Mensual'` en vez de dejarlo sin frecuencia.
+            // Dos problemas reales, no teóricos:
+            //
+            //  1. Este botón dice «descarga las contraseñas vigentes de la web
+            //     a la extensión y limpia bloqueos obsoletos» (su propio
+            //     aria-label/title en 07_navegacion_sri.js). Agregar clientes
+            //     nuevos no es parte de esa promesa.
+            //  2. Es EXACTAMENTE el síntoma del 10-sep-2026 (AGENTS.md §9c):
+            //     «de la nada aparecieron clientes que no había visto en mucho
+            //     tiempo, hasta de prueba». Ese día se cambió
+            //     `fetchClientsDirectly()` para que la lista salga SÓLO de la
+            //     caché que llena `bridge_content.js` espejando el menú
+            //     Declaraciones de la web — nunca de una consulta directa a
+            //     Supabase. Este botón reabría esa misma puerta por otro lado.
+            //  3. Peor: el `ivaFrequency: 'Mensual'` inventado hacía que un
+            //     cliente sin frecuencia configurada en la web pasara igual el
+            //     filtro `isClientMensual()` (corregido hoy mismo en este
+            //     archivo y en 03/06) y pudiera terminar en la cola real de
+            //     declaración automática sin que nadie lo hubiera puesto ahí.
+            //
+            // Se saca por completo: sincronizar() ahora SÓLO actualiza clave y
+            // tax_profile de quien YA está en `sc_clients_cache` — que es lo
+            // que el botón promete y nada más. Incorporar un cliente nuevo
+            // sigue siendo trabajo de la web (menú Declaraciones), no de este
+            // botón.
 
             await SafeStorage.set({
                 sc_clients_cache: cacheList,
