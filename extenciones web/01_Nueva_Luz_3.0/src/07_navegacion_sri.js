@@ -3555,7 +3555,11 @@ el.querySelector('#slh-mapear-anexo').addEventListener('click', async (ev) => {
 
         let yearOpts = '';
         for (let y = currYear; y >= 2018; y--) {
-            const selected = (y === 2021) ? 'selected' : '';
+            // Antes decía `y === 2021`, fijo: el dropdown siempre abría en
+            // 2021 sin importar el año real. Sin comentario que lo explique
+            // (a diferencia del límite de 2 años del 🧾, que sí lo tiene) —
+            // quedó de alguna prueba vieja. Preseleccionar el año en curso.
+            const selected = (y === currYear) ? 'selected' : '';
             yearOpts += `<option value="${y}" ${selected} style="background:#0f172a;color:#fff">${y}</option>`;
         }
 
