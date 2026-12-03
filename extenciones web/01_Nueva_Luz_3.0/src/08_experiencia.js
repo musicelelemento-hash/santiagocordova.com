@@ -565,7 +565,7 @@ const SriExperiencia = {
         const total = loop ? (loop.cola || []).length : 0;
         const idx = loop ? Math.min(Number(loop.indice || 0), Math.max(0, total - 1)) : 0;
         const actual = (loop && loop.cola && loop.cola[idx]) ? loop.cola[idx] : null;
-        const nombre = actual ? (actual.name || actual.nombre || actual.rcu || actual.ruc || '') : '';
+        const nombre = actual ? (actual.name || actual.nombre || actual.ruc || '') : '';
 
         if (nombre && nombre !== this._ultimoNombre) {
             this._ultimoNombre = nombre;
@@ -830,8 +830,14 @@ const SriExperiencia = {
         let periodo = null;
         try { periodo = (typeof SriLoop !== 'undefined' && SriLoop.resolverPeriodoObjetivo) ? await SriLoop.resolverPeriodoObjetivo() : null; } catch (e) {}
         if (!periodo) {
+            // Mes anterior, con el año bien restado al cruzar de enero a
+            // diciembre — mismo cálculo que `periodoPorDefecto()` en
+            // 02_servicios_y_memoria.js. Sin el `a--`, cada enero esto
+            // apuntaba a diciembre del año EN CURSO (futuro), no del anterior.
             const hoy = new Date();
-            periodo = { year: hoy.getFullYear(), monthIndex: (hoy.getMonth() + 11) % 12 };
+            let m = hoy.getMonth() - 1, a = hoy.getFullYear();
+            if (m < 0) { m = 11; a--; }
+            periodo = { year: a, monthIndex: m };
         }
 
         this._cerrarPop();
