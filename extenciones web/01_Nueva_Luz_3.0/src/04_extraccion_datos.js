@@ -352,23 +352,45 @@ async function extraerTodasLasFacturas() {
                     iva5: redondear(resumen.iva5?.montoIva || 0),
                     base0: redondear(resumen.iva0?.baseImponible || 0),
                     // 🧾 Facturas completas: las usa la web para generar el ATS.
-        invoices: todasLasFacturas.map((f, i) => ({
-            id: 'ext-' + clienteRuc + '-' + (f.numero || i),
-            numero: f.numero,
-            secuencial: f.secuencial || '',
-            fechaEmision: f.fechaEmision || '',
-            rucEmisor: f.rucEmisor || '',
-            razonSocial: f.rucRazon || '',
-            valorSinImpuestos: f.valorSinImpuestos || 0,
-            iva: f.iva || 0,
-            importeTotal: f.importeTotal || 0,
-            tieneCreditoTributario: true,
-            tarifaIva: 15,
-            tipoComprobante: f.tipoComprobante || 'factura',
-            claveAcceso: f.claveAcceso || '',
-            establecimiento: f.establecimiento || '',
-            puntoEmision: f.puntoEmision || ''
-        })),
+                    // ANTES: cada factura salía SIEMPRE como tarifaIva=15 y
+                    // tieneCreditoTributario=true, sin mirar lo que el resto de
+                    // esta misma extracción ya sabía. Una compra al 0% o al 5%
+                    // salía en el ATS como si fuera tarifa plena, y una que el
+                    // contador marcó SIN derecho en 🏷️ (502/512 del formulario)
+                    // salía igual con crédito (codSustento '01' en vez de '02' —
+                    // ver utils/atsXml.ts). El 104 declaraba una cosa y el ATS
+                    // otra: el SRI cruza los dos, y esa es la clase de diferencia
+                    // que termina en una notificación. Se usa la tarifa real de
+                    // CADA comprobante (la misma que ya decide a qué balde va en
+                    // calcularResumen) y la decisión real del contador por RUC de
+                    // proveedor (el mismo mapaCredito que arma `proveedores` arriba).
+                    // Una mezclada/ambigua (tarifa === null) se queda en 15: el ATS
+                    // de hoy no sabe partir UN comprobante en dos líneas de tarifa
+                    // distinta — eso sigue siendo revisión manual antes de presentar.
+                    invoices: todasLasFacturas.map((f, i) => {
+                        const tarifaReal = (typeof clasificarTarifaIva === 'function')
+                            ? clasificarTarifaIva(f.valorSinImpuestos, f.iva).tarifa : null;
+                        const rucProv = (typeof rucDeFactura === 'function') ? rucDeFactura(f) : '';
+                        const decisionCredito = rucProv ? mapaCredito.get(rucProv) : null;
+                        const sinCredito = !!(decisionCredito && decisionCredito.deducible === false);
+                        return {
+                            id: 'ext-' + clienteRuc + '-' + (f.numero || i),
+                            numero: f.numero,
+                            secuencial: f.secuencial || '',
+                            fechaEmision: f.fechaEmision || '',
+                            rucEmisor: f.rucEmisor || '',
+                            razonSocial: f.rucRazon || '',
+                            valorSinImpuestos: f.valorSinImpuestos || 0,
+                            iva: f.iva || 0,
+                            importeTotal: f.importeTotal || 0,
+                            tieneCreditoTributario: !sinCredito,
+                            tarifaIva: (tarifaReal === 0 || tarifaReal === 5) ? tarifaReal : 15,
+                            tipoComprobante: f.tipoComprobante || 'factura',
+                            claveAcceso: f.claveAcceso || '',
+                            establecimiento: f.establecimiento || '',
+                            puntoEmision: f.puntoEmision || ''
+                        };
+                    }),
 
         topProveedores,
                     proveedores,
