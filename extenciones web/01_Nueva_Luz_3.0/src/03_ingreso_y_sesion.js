@@ -2828,9 +2828,16 @@ async function renderLoginCockpit(items) {
             const selRuc = clientSel?.value || rucInput.value;
             const cl = validClients.find(c => c.ruc === selRuc) || currentClient || { ruc: selRuc, password: passInput?.value || '', name: 'Cliente SRI' };
 
-            // 🛡️ Filtro de seguridad preventivo
+            // 🛡️ Filtro de seguridad preventivo. Este botón es SIEMPRE manual
+            // (un cliente, con el usuario mirando) — igual que `executeLogin()`
+            // y el auto-login manual de más arriba, se le concede el permiso
+            // `isManual`. Sin esto, cualquier cliente que alguna vez quedó
+            // `failed`/`locked` en una corrida del lote (clave vieja en caché,
+            // por ejemplo) quedaba bloqueado en este botón PARA SIEMPRE, aunque
+            // el usuario supiera que la clave real sirve y quisiera probarla
+            // supervisado — justo el caso para el que existe el override manual.
             if (typeof SriCredentialVault !== 'undefined') {
-                const check = await SriCredentialVault.canAttemptLogin(cl.ruc, cl.password);
+                const check = await SriCredentialVault.canAttemptLogin(cl.ruc, cl.password, { isManual: true });
                 if (!check.allowed) {
                     alert(`🛑 [BLOQUEO PREVENTIVO] ${check.reason}\n\nActualiza la contraseña del cliente usando el icono ✏️ antes de intentar.`);
                     return;
