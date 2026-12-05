@@ -1817,15 +1817,27 @@ class SriAssistantPanel {
                 }
                 
                 const btnAceptarFinal = typeof findAceptarBtnOnSummary === 'function' ? findAceptarBtnOnSummary() : Array.from(document.querySelectorAll('button span')).find(el => el.textContent.trim() === 'Aceptar');
-                // 📸 Antes de enviar: se guarda si la declaración quedó en cero.
+                // 📸 El "en cero" ya se tomó en handleFillForm(), mientras el
+                // formulario todavía tenía los casilleros en pantalla. Acá sólo
+                // se confirma que sea del cliente actual (no una foto vieja de
+                // otro cliente del lote) antes de usarla; si no hay ninguna que
+                // calce, se recalcula en vivo como último recurso — en el
+                // resumen eso casi siempre da "0 campos leídos", y por diseño
+                // `declaracionEnCero()` trata leidos===0 como «tiene valores»
+                // (el default seguro: nunca manda a enviar sin firma por no
+                // haber podido leer nada).
         try {
-            if (typeof declaracionEnCero === 'function') {
-                const enCero = await declaracionEnCero();
-                const quien = this.extractClientInfo ? this.extractClientInfo() : {};
-                await SafeStorage.set({
-                    sc_declaracion_en_cero: { ruc: (quien && quien.ruc) || '', enCero, cuando: Date.now() },
-                });
-                this.log('📸 [EN CERO] ' + (enCero ? 'sí (sin movimiento)' : 'no (tiene valores)'));
+            const quien = this.extractClientInfo ? this.extractClientInfo() : {};
+            const rucActual = (quien && quien.ruc) || '';
+            const foto = (await SafeStorage.get(['sc_declaracion_en_cero'])).sc_declaracion_en_cero;
+            let enCero;
+            if (foto && rucActual && foto.ruc === rucActual && (Date.now() - foto.cuando) < 5 * 60 * 1000) {
+                enCero = foto.enCero;
+                this.log('📸 [EN CERO] ' + (enCero ? 'sí (sin movimiento)' : 'no (tiene valores)') + ' (tomado del formulario)');
+            } else if (typeof declaracionEnCero === 'function') {
+                enCero = await declaracionEnCero();
+                await SafeStorage.set({ sc_declaracion_en_cero: { ruc: rucActual, enCero, cuando: Date.now() } });
+                this.log('📸 [EN CERO] ' + (enCero ? 'sí (sin movimiento)' : 'no (tiene valores)') + ' (recalculado en el resumen, sin foto previa)');
             }
         } catch (e) { /* no frena el envío */ }
 
@@ -3959,6 +3971,24 @@ class SriAssistantPanel {
                     return false;
                 }
                 this.log('✅ Formulario Llenado Exitosamente.');
+
+                // 📸 Acá, y no después: `declaracionEnCero()` lee los casilleros
+                // del FORMULARIO (concepto450, concepto510, …), que dejan de
+                // existir en el DOM apenas se avanza al resumen. Pedirlo desde
+                // el resumen (como hacía antes) significaba que SIEMPRE leía 0
+                // de 25 casilleros — nunca por estar realmente en cero, sino por
+                // estar leyendo la página equivocada.
+                try {
+                    if (typeof declaracionEnCero === 'function') {
+                        const enCero = await declaracionEnCero();
+                        const quien = this.extractClientInfo ? this.extractClientInfo() : {};
+                        await SafeStorage.set({
+                            sc_declaracion_en_cero: { ruc: (quien && quien.ruc) || '', enCero, cuando: Date.now() },
+                        });
+                        this.log('📸 [EN CERO] ' + (enCero ? 'sí (sin movimiento)' : 'no (tiene valores)'));
+                    }
+                } catch (e) { /* no frena el envío */ }
+
                 this.setStatus('✅ Avanzando a Siguiente...');
                 this.showEliteToast({
                     title: '⚡ Formulario Llenado',
