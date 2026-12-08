@@ -682,7 +682,13 @@ function extraerFacturasPaginaActual() {
 
             // 🧾 Identidad del comprobante (para el ATS): RUC del proveedor,
             // fecha de emisión, clave de acceso (49 dígitos), serie y tipo.
-            const textosCeldas = celdas.map((c) => (c.textContent || "").trim());
+            // CRÍTICO (08-dic-2026): `celdas` es un NodeList (querySelectorAll),
+            // que no tiene `.map()` — sólo los Array lo tienen. Esta línea
+            // reventaba en TODAS las filas (TypeError), caía al catch de abajo
+            // y la factura nunca llegaba a `facturas.push(...)`: el portal
+            // mostraba 27 comprobantes y se guardaban 0. Pasó de verdad con
+            // MACHUCA ORDOÑEZ CARLOTA ISABEL y Compras quedó en $0.
+            const textosCeldas = Array.from(celdas).map((c) => (c.textContent || "").trim());
             const textoFila = textosCeldas.join(" ");
             const rucEmisorFila = (textoFila.match(/\b(\d{13})\b/) || [])[1] || "";
             const fechaEmisionFila = (textoFila.match(/\b(\d{2}\/\d{2}\/\d{4})\b/) || [])[1] || "";

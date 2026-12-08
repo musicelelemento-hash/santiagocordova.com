@@ -159,17 +159,23 @@ SafeStorage.get(null).then(async (items) => {
             // vale lo que dura su orden (actionTimestamp). Después de 5 minutos
             // ya nadie lo ordena — es un resto, no una corrida — y tampoco
             // despierta. Correr de nuevo = ordenar de nuevo.
-            const parado = await sePidioParar();
+            // Si el usuario lanzó este ingreso manual DESPUÉS de la última parada
+            // en memoria, no es un resto del lote anterior: es una orden nueva.
+            const paradoEnEstaPagina = typeof paradaPedidaEnMemoria !== 'undefined' && paradaPedidaEnMemoria > 0 &&
+                (Date.now() - paradaPedidaEnMemoria < 180000) &&
+                (!items.actionTimestamp || paradaPedidaEnMemoria >= items.actionTimestamp);
+            const pausadoManual = items.sriAutomationPaused === true;
             const viejo = !!items.actionTimestamp && (Date.now() - items.actionTimestamp > 300000);
-            if (parado || viejo) {
+            if (paradoEnEstaPagina || pausadoManual || viejo) {
                 log.warn(`🛑 [PARADA] Autofill suelto de ${autofill.name || autofill.ruc} ` +
-                             (parado ? 'pero se pidió parar' : 'pero es viejo (>5 min)') +
+                             (viejo ? 'pero es viejo (>5 min)' : 'pero se pidió parar') +
                              '. No se despierta; se descarta lo que quedó.');
                 await SafeStorage.remove(['pending_sri_autofill', 'pendingAction', 'actionTimestamp',
                                           'auto_batch_queue', 'auto_batch_index']);
                 log.debug('💤 [SRI ELITE] Modo Reposo: no se rearma nada solo.');
                 return;
             }
+            if (typeof limpiarParadaPedida === 'function') limpiarParadaPedida();
             log.debug('🔓 [SRI ELITE] Login manual solicitado. Despertando extensión...');
             await SafeStorage.set({ sri_master_switch_on: true, sriAutomationPaused: false });
             items.sri_master_switch_on = true;
@@ -263,10 +269,14 @@ SafeStorage.get(null).then(async (items) => {
     // «Clave bloqueada, acceda a recuperar clave.» Antes ese texto no matcheaba
     // y la cuenta quedaba marcada como «clave incorrecta», que es otra cosa
     // (y esconde que hay que recuperarla, no reintentar).
-    const textoRechazo = feedbackText || textoDelPortal || '';
-    const isAccountLocked = /(bloquead|suspendid|inactiv)/i.test(textoRechazo) ||
-        /recuperar\s+clave/i.test(textoRechazo) ||
-        /(n[uú]mero m[aá]ximo|superado el n[uú]mero) de intentos/i.test(textoRechazo);
+    // ── ¿La cuenta está bloqueada? ────────────────────────────────────────
+    // Lo decide `avisoDeBloqueoDelPortal()`: mira el cartel del portal y, en el
+    // texto libre, exige una frase armada («clave bloqueada», «cuenta
+    // inactiva», «usuario suspendido»…). Antes esta comprobación le aplicaba
+    // las palabras sueltas al contenedor ENTERO del login, donde vive siempre
+    // el enlace «Generar o recuperar clave»: el 03-dic-2026 eso marcó como
+    // bloqueados a todos los contribuyentes y el lote se saltó entero.
+    const isAccountLocked = avisoDeBloqueoDelPortal(feedbackText, textoDelPortal);
     // El portal DIJO que la credencial no sirve. Es lo único que autoriza a
     // anotar `clave_incorrecta`: esa marca escribe en la bóveda y en la ficha
     // web del cliente, y lo deja afuera hasta que alguien la borre a mano.
@@ -459,8 +469,12 @@ SafeStorage.get(null).then(async (items) => {
         }
 
         // 🛑 BLINDAJE 2: SEMÁFORO DETENIDO O LOTE COMPLETADO — Si el bucle no está CORRIENDO
-        // y no es un acceso expreso de sólo inspección (soloEstarAdentro), abortar auto-login y purgar.
-        if (typeof SriLoop !== 'undefined' && !items.pending_sri_autofill?.soloEstarAdentro) {
+        // y no es un acceso expreso de sólo inspección (soloEstarAdentro) ni un cliente
+        // individual manual recién disparado (isBatch !== true), abortar auto-login y purgar.
+        const esIndividualManualReciente = items.pending_sri_autofill?.manual === true
+            && items.pending_sri_autofill?.isBatch !== true
+            && (!items.actionTimestamp || Date.now() - items.actionTimestamp <= 300000);
+        if (typeof SriLoop !== 'undefined' && !items.pending_sri_autofill?.soloEstarAdentro && !esIndividualManualReciente) {
             const puede = await SriLoop.puedeAvanzar();
             if (!puede) {
                 log.warn('🛑 [LOGIN CANCELADO] El semáforo no está CORRIENDO. Descartando credenciales en pantalla de login para prevenir auto-login infinito.');
@@ -584,6 +598,28 @@ SafeStorage.get(null).then(async (items) => {
                     `clave=#${passInput.id || passInput.name || '(sin id)'}`,
                     `botón="${(btn.innerText || btn.value || '').trim()}"`);
                 clearInterval(autoLoginInterval);
+
+                // ⏳ El SRI arranca el formulario de login con los campos
+                // DESHABILITADOS y los habilita él mismo con su propio script
+                // (consola: "auth.js enable usuario/ciAdicional/password",
+                // en ese orden — password es el ÚLTIMO en habilitarse). Si
+                // escribimos la clave y hacemos clic mientras `passInput`
+                // todavía está deshabilitado, el valor puede perderse y el
+                // portal responde "Clave inválida" con una clave que en
+                // realidad es correcta. Pasó de verdad el 08-dic-2026:
+                // CORDOVA RAMIREZ DANIEL ESTEBAN (RUC 0707018438001) quedó
+                // marcado como rechazado por el bot, y segundos después entró
+                // bien a mano con la MISMA clave. Se espera hasta 2s extra a
+                // que se habilite; si no pasa, se sigue igual que antes.
+                let esperasHabilitado = 0;
+                while (passInput.disabled && esperasHabilitado < 20) {
+                    await sleep(100);
+                    esperasHabilitado++;
+                }
+                if (passInput.disabled) {
+                    log.warn('⚠️ [LOGIN] El campo de clave sigue deshabilitado tras 2s de espera. Se continúa igual.');
+                }
+
                 let targetPass = items.pending_sri_autofill.password;
                 if (!targetPass) {
                     const cacheRes = await SafeStorage.get(['sc_clients_cache']);
@@ -645,6 +681,24 @@ SafeStorage.get(null).then(async (items) => {
                             title: '🔑 Clave Requerida',
                             msg: 'Ingresa la clave de este cliente una sola vez y la recordaré automáticamente.',
                             duration: 5000
+                        });
+                    }
+                    return;
+                }
+
+                // 🖐️ Login manual: el usuario pidió revisar y clickear "Ingresar"
+                // él mismo — se vieron cuentas con un intento fallido sin que
+                // nadie tocara nada, y cada intento de más acerca al cliente al
+                // bloqueo real de 5 del SRI. Las credenciales ya quedaron
+                // escritas arriba; acá solo se frena el clic automático.
+                const modoLoginManual = (await SafeStorage.get(['sc_login_manual_click'])).sc_login_manual_click === true;
+                if (modoLoginManual) {
+                    log.info('🖐️ [LOGIN] Modo manual activo: credenciales listas, esperando tu clic en "Ingresar".');
+                    if (window.sriAssistant && typeof window.sriAssistant.showEliteToast === 'function') {
+                        window.sriAssistant.showEliteToast({
+                            title: '🖐️ Credenciales listas',
+                            msg: 'Revisá y hacé clic en "Ingresar" cuando quieras.',
+                            duration: 7000
                         });
                     }
                     return;
@@ -1548,6 +1602,21 @@ async function ejecutarAccionPendiente(items) {
                     TIPO_COMPROBANTE.factura, res.totalFacturas || 0);
                 if (informe) {
                     await GhostMemory.set('auditoriaFacturas', informe);
+                    // CRÍTICO (08-dic-2026): si el portal informa más o menos
+                    // comprobantes que los que la extracción leyó, NO se
+                    // navega a declarar sin avisar. Pasó de verdad: 27 en el
+                    // portal, 0 leídos (bug de `celdas.map` en un NodeList,
+                    // ya corregido), y el lote llenó Compras en $0 y llegó a
+                    // "Confirmando envío en diálogo...". Este aviso no frena
+                    // la navegación (ver el catch de abajo, a propósito) pero
+                    // SÍ frena el envío automático — mismo freno que ya usa
+                    // una factura con tarifa ambigua.
+                    if (!informe.cuadra && typeof anotarIvaSinUbicar === 'function') {
+                        await anotarIvaSinUbicar([
+                            `El portal informa ${informe.segunPortal} comprobantes de compras y la extracción leyó ${informe.segunExtraccion}. ` +
+                            'Revisar Comprobantes Recibidos antes de enviar: puede faltar una página o haber fallado la lectura.'
+                        ]);
+                    }
                     // Los proveedores del período salen gratis acá: son el
                     // insumo del laboratorio de clasificación.
                     if (informe.proveedores.length) {
@@ -1719,13 +1788,19 @@ async function ejecutarAccionPendiente(items) {
 
             if (currentAction === 'FIN_TURBO') {
                 await SafeStorage.remove(['pendingAction']);
-                const storage = await SafeStorage.get(['autoDeclaration', 'onlyExtract']);
+                const storage = await SafeStorage.get(['autoDeclaration', 'onlyExtract', 'soloLlenarSinEnviar']);
                 const isOnlyExtract = items.onlyExtract === true || storage.onlyExtract === true;
                 const porSemaforo = await SriLoop.puedeAvanzar();
                 const porBandera = storage.autoDeclaration === true;
-                const isAuto = !isOnlyExtract && (porSemaforo || porBandera);
+                // 👁 (08-dic-2026) "Solo llenar (no enviar)" también tiene que
+                // pasar de la extracción al llenado del formulario — sólo que
+                // sin auto-enviar. Antes esta bandera no se miraba acá, así
+                // que ese botón saltaba derecho al formulario SIN extraer
+                // (ver TURBO_FILL_ONLY en 06_panel_interfaz.js).
+                const porSoloLlenar = storage.soloLlenarSinEnviar === true;
+                const isAuto = !isOnlyExtract && (porSemaforo || porBandera || porSoloLlenar);
                 log.debug(`🔀 [FASE 1→2] Extracción lista. ¿Pasar a declarar? ${isAuto ? 'SÍ' : 'NO'} ` +
-                            `(semáforo=${porSemaforo}, autoDeclaration=${porBandera}, onlyExtract=${isOnlyExtract})`);
+                            `(semáforo=${porSemaforo}, autoDeclaration=${porBandera}, soloLlenar=${porSoloLlenar}, onlyExtract=${isOnlyExtract})`);
                 anotarBitacora('extracción lista',
                     isAuto ? 'pasa a declarar' : `⚠️ NO pasa (semáforo=${porSemaforo}, bandera=${porBandera}, onlyExtract=${isOnlyExtract})`);
 
@@ -2508,13 +2583,13 @@ async function renderLoginCockpit(items) {
 
     const island = document.createElement('div');
     island.id = 'sri-dynamic-island';
-    island.style.cssText = 'position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147483647; display: flex; align-items: center; gap: 8px; background: rgba(7, 15, 29, 0.94); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); border: 1px solid rgba(255, 255, 255, 0.12); border-top: 1px solid rgba(94, 234, 212, 0.45); border-radius: 40px; padding: 6px 14px; box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.8), 0 0 25px rgba(0, 168, 150, 0.15); font-family: Manrope, system-ui, sans-serif; color: #f8fafc; white-space: nowrap; max-width: 98vw; overflow-x: auto; scrollbar-width: none; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);';
+    island.style.cssText = 'position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: var(--sc-z-hud, 10000); display: flex; align-items: center; gap: 8px; background: rgba(7, 15, 29, 0.94); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); border: 1px solid rgba(255, 255, 255, 0.12); border-top: 1px solid rgba(94, 234, 212, 0.45); border-radius: 40px; padding: 6px 14px; box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.8), 0 0 25px rgba(0, 168, 150, 0.15); font-family: Manrope, system-ui, sans-serif; color: #f8fafc; white-space: nowrap; max-width: 98vw; overflow-x: auto; scrollbar-width: none; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);';
 
     let minibar = document.getElementById('sri-island-minibar');
     if (!minibar) {
         minibar = document.createElement('div');
         minibar.id = 'sri-island-minibar';
-        minibar.style.cssText = 'position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147483647; display: none; align-items: center; gap: 8px; background: rgba(7, 15, 29, 0.94); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); border: 1px solid rgba(255, 255, 255, 0.14); border-top: 1px solid rgba(94, 234, 212, 0.45); border-radius: 40px; padding: 5px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7), 0 0 20px rgba(0, 168, 150, 0.15); font-family: Manrope, system-ui, sans-serif; color: #f8fafc; font-size: 11px; cursor: pointer; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); user-select: none;';
+        minibar.style.cssText = 'position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: var(--sc-z-hud, 10000); display: none; align-items: center; gap: 8px; background: rgba(7, 15, 29, 0.94); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); border: 1px solid rgba(255, 255, 255, 0.14); border-top: 1px solid rgba(94, 234, 212, 0.45); border-radius: 40px; padding: 5px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7), 0 0 20px rgba(0, 168, 150, 0.15); font-family: Manrope, system-ui, sans-serif; color: #f8fafc; font-size: 11px; cursor: pointer; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); user-select: none;';
         document.body.appendChild(minibar);
     }
 

@@ -171,7 +171,7 @@ function syncFullClientsMatrix() {
         const accionWeb = String(activeData.pendingAction || '').trim();
         const esSoloMirar = accionWeb === 'solo_perfil' || accionWeb === 'probar_clave' || activeData.soloEstarAdentro === true;
 
-        chrome.storage.local.get(['sc_rebotes', 'sri_tried_credentials', 'flagged_errors', 'sc_omitidos'], (rbRes) => {
+        chrome.storage.local.get(['sc_rebotes', 'sri_tried_credentials', 'flagged_errors', 'sc_omitidos', 'sc_login_intentos_dia'], (rbRes) => {
           const rb = rbRes?.sc_rebotes || {};
           delete rb[activeData.ruc];
 
@@ -180,15 +180,18 @@ function syncFullClientsMatrix() {
           const tried = rbRes?.sri_tried_credentials || {};
           const flagged = rbRes?.flagged_errors || {};
           const omitidos = rbRes?.sc_omitidos || {};
+          const intentosDia = rbRes?.sc_login_intentos_dia || {};
           delete tried[activeData.ruc];
           delete flagged[activeData.ruc];
           delete omitidos[activeData.ruc];
+          delete intentosDia[activeData.ruc];
 
           chrome.storage.local.set({
             sc_rebotes: rb,
             sri_tried_credentials: tried,
             flagged_errors: flagged,
             sc_omitidos: omitidos,
+            sc_login_intentos_dia: intentosDia,
             pending_sri_autofill: {
               ruc: activeData.ruc,
               soloEstarAdentro: esSoloMirar || undefined,
@@ -469,6 +472,7 @@ window.addEventListener("message", (event) => {
           flagged_errors: errs,
           sri_tried_credentials: tried,
           sc_omitidos: omit,
+          sc_login_intentos_dia: intentosDia,
         }, () => console.log('🔑 [BRIDGE] clave actualizada para ' + ruc + ' (marcas limpias)'));
       });
       return;
@@ -504,21 +508,44 @@ window.addEventListener("message", (event) => {
         periodToUse = { year: cYear, monthIndex: cMonth };
       }
 
-      chrome.storage.local.get(['sc_rebotes'], (rbRes) => {
+      const accionWeb = String(data.data.pendingAction || '').trim();
+      const esSoloMirar =
+        accionWeb === 'solo_perfil' ||
+        accionWeb === 'probar_clave' ||
+        accionWeb === 'recuperar_comprobante' ||
+        data.data.soloEstarAdentro === true;
+
+      chrome.storage.local.get(['sc_rebotes', 'sri_tried_credentials', 'flagged_errors', 'sc_omitidos', 'sc_login_intentos_dia'], (rbRes) => {
         const rb = rbRes?.sc_rebotes || {};
+        const tried = rbRes?.sri_tried_credentials || {};
+        const flagged = rbRes?.flagged_errors || {};
+        const omitidos = rbRes?.sc_omitidos || {};
+        const intentosDia = rbRes?.sc_login_intentos_dia || {};
         delete rb[data.data.ruc];
-        chrome.storage.local.set({
+        delete tried[data.data.ruc];
+        delete flagged[data.data.ruc];
+        delete omitidos[data.data.ruc];
+        delete intentosDia[data.data.ruc];
+
+        const payloadStorage = {
           sc_rebotes: rb,
+          sri_tried_credentials: tried,
+          flagged_errors: flagged,
+          sc_omitidos: omitidos,
+          sc_login_intentos_dia: intentosDia,
           pending_sri_autofill: {
             ruc: data.data.ruc,
+            soloEstarAdentro: esSoloMirar || undefined,
             password: data.data.password || data.data.sriPassword || '',
             name: data.data.name || 'Cliente SRI',
             timestamp: Date.now(),
             manual: true,
+            isBatch: false,
             loginAttempted: false
           },
           accionDeQuien: data.data.ruc,
-          pendingAction: 'verifyProfile',
+          pendingAction: esSoloMirar ? (accionWeb || 'solo_perfil') : 'verifyProfile',
+          pending_sri_autofill_solo: esSoloMirar || undefined,
           workflowPeriod: periodToUse,
           selected_period_month: periodToUse.monthIndex,
           selected_period_year: periodToUse.year,
@@ -526,20 +553,26 @@ window.addEventListener("message", (event) => {
           selected_period_updated_at: Date.now(),
           actionTimestamp: Date.now(),
           sri_master_switch_on: true,
-          sri_auto_mode: true,
-          autoDeclaration: true,
+          sri_auto_mode: !esSoloMirar,
+          autoDeclaration: !esSoloMirar,
           sriAutomationPaused: false,
-          sc_loop: {
-            estado: 'CORRIENDO',
-            cola: [{ ruc: data.data.ruc, name: data.data.name || 'Cliente SRI', password: data.data.password || data.data.sriPassword || '' }],
-            indice: 0,
-            periodo: periodToUse,
-            latido: Date.now(),
-            motivo: 'Iniciado desde Web (Individual)',
-            paso: false,
-            ultimaFase: ''
-          }
-        });
+          sc_loop: esSoloMirar
+            ? { estado: 'DETENIDO', cola: [], indice: 0, periodo: periodToUse, latido: Date.now(), motivo: 'Solo mirar desde la web', paso: false, ultimaFase: '' }
+            : {
+                estado: 'CORRIENDO',
+                cola: [{ ruc: data.data.ruc, name: data.data.name || 'Cliente SRI', password: data.data.password || data.data.sriPassword || '' }],
+                indice: 0,
+                periodo: periodToUse,
+                latido: Date.now(),
+                motivo: 'Iniciado desde Web (Individual)',
+                paso: false,
+                ultimaFase: ''
+              }
+        };
+        if (data.data.recuperarComprobante) {
+          payloadStorage.recuperarComprobante = data.data.recuperarComprobante;
+        }
+        chrome.storage.local.set(payloadStorage);
       });
     }
 

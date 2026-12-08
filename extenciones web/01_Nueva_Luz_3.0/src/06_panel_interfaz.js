@@ -138,7 +138,7 @@ class SriAssistantPanel {
 
             this.container.style.cssText = `
                 position: fixed;
-                bottom: 25px;
+                bottom: 92px;
                 right: 18px;
                 width: 320px;
                 background: rgba(15, 23, 42, 0.7);
@@ -146,10 +146,11 @@ class SriAssistantPanel {
                 -webkit-backdrop-filter: blur(25px) saturate(200%);
                 box-shadow: 0 20px 50px rgba(0,0,0,0.3), 0 0 1px rgba(255,255,255,0.3);
                 border-radius: 18px;
-                z-index: 999999;
+                z-index: var(--sc-z-riel, 11000);
                 font-family: var(--sc-fuente, 'Manrope', system-ui, sans-serif);
                 transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
                 border: 1px solid rgba(255, 255, 255, 0.15);
+                border-top-color: rgba(201, 169, 110, 0.55);
                 overflow: hidden;
                 color: white;
             `;
@@ -588,16 +589,17 @@ class SriAssistantPanel {
             log.info('✅ Datos en memoria detectados.');
 
             // ELITE v11: Sugerir llenado SOLO si fue extracción mensual (no bulk)
-            const storage = await SafeStorage.get(['workflowPeriod', 'bulkFlow', 'autoDeclaration']);
+            const storage = await SafeStorage.get(['workflowPeriod', 'bulkFlow', 'autoDeclaration', 'soloLlenarSinEnviar']);
             const period = storage.workflowPeriod;
             const isBulk = storage.bulkFlow && storage.bulkFlow.results && storage.bulkFlow.results.length > 1;
+            const soloLlenar = storage.soloLlenarSinEnviar === true;
 
             const autoModeRes = await chrome.storage.local.get(['sri_auto_mode']);
-            const isAutoActive = !!(storage.autoDeclaration || autoModeRes.sri_auto_mode);
+            const isAutoActive = !!(storage.autoDeclaration || autoModeRes.sri_auto_mode || soloLlenar);
 
             if (period) {
-                log.debug(`🚀 [ELITE] Lanzando sugerencia de llenado fase 3 (Auto: ${isAutoActive})...`);
-                this.suggestStep3(isAutoActive);
+                log.debug(`🚀 [ELITE] Lanzando sugerencia de llenado fase 3 (Auto: ${isAutoActive}, soloLlenar: ${soloLlenar})...`);
+                this.suggestStep3(isAutoActive, { soloLlenar });
                 return;
             }
         }
@@ -606,11 +608,12 @@ class SriAssistantPanel {
         const isEmpty = await this.isFormEmpty();
         if (!isEmpty) {
             log.debug('💎 Formulario con valores o sugeridos detectados en pantalla.');
-            const storage = await SafeStorage.get(['workflowPeriod', 'autoDeclaration', 'sri_auto_mode', 'auto_batch_enabled']);
-            const isAutoActive = !!(storage.autoDeclaration || storage.sri_auto_mode || storage.auto_batch_enabled);
+            const storage = await SafeStorage.get(['workflowPeriod', 'autoDeclaration', 'sri_auto_mode', 'auto_batch_enabled', 'soloLlenarSinEnviar']);
+            const soloLlenar = storage.soloLlenarSinEnviar === true;
+            const isAutoActive = !!(storage.autoDeclaration || storage.sri_auto_mode || storage.auto_batch_enabled || soloLlenar);
 
-            log.debug(`💎 Formulario con valores detectados. Mostrando resumen y temporizador (Auto: ${isAutoActive})...`);
-            this.suggestStep3(isAutoActive);
+            log.debug(`💎 Formulario con valores detectados. Mostrando resumen y temporizador (Auto: ${isAutoActive}, soloLlenar: ${soloLlenar})...`);
+            this.suggestStep3(isAutoActive, { soloLlenar });
             return;
         }
 
@@ -1038,53 +1041,58 @@ class SriAssistantPanel {
      * ELITE v9.0: Notificaciones Premium (Toast)
      */
     showEliteToast({ title, msg, duration = 5000, progress = null }) {
+        clearTimeout(this._toastTimer);
         let toast = document.getElementById('sri-main-toast');
         if (!toast) {
             toast = document.createElement('div');
             toast.id = 'sri-main-toast';
+            toast.setAttribute('role', 'status');
+            toast.setAttribute('aria-live', 'polite');
             document.body.appendChild(toast);
         }
 
         toast.style.cssText = `
             position: fixed;
-            top: 25px;
-            right: 25px;
-            width: 320px;
-            background: rgba(15, 23, 42, 0.9);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(99, 102, 241, 0.4);
-            border-radius: 20px;
-            padding: 20px;
-            z-index: 2000000;
-            color: white;
-            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
-            font-family: 'Manrope', system-ui, sans-serif;
-            animation: sri-slide-in 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            top: 22px;
+            right: 22px;
+            width: min(330px, calc(100vw - 44px));
+            background: linear-gradient(180deg, rgba(9, 26, 42, 0.96), rgba(4, 14, 24, 0.98));
+            backdrop-filter: blur(22px) saturate(170%);
+            -webkit-backdrop-filter: blur(22px) saturate(170%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-top-color: rgba(201, 169, 110, 0.5);
+            border-radius: 18px;
+            padding: 16px 18px;
+            z-index: var(--sc-z-toast, 12000);
+            color: #eef4ff;
+            box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            font-family: var(--sc-fuente, 'Manrope', 'Inter', system-ui, sans-serif);
+            animation: sri-slide-in 0.35s cubic-bezier(0.16, 1, 0.3, 1);
         `;
 
         const progressHtml = progress !== null ? `
-            <div style="margin-top: 12px; background: rgba(255,255,255,0.1); border-radius: 10px; height: 6px; overflow: hidden;">
-                <div style="width: ${progress}%; height: 100%; background: linear-gradient(90deg, #6366f1, #10b981); transition: width 0.3s ease;"></div>
+            <div style="margin-top: 10px; background: rgba(255,255,255,0.08); border-radius: 10px; height: 4px; overflow: hidden;">
+                <div style="width: ${progress}%; height: 100%; background: linear-gradient(90deg, #00A896, #4edea3 55%, #C9A96E); transition: width 0.3s ease;"></div>
             </div>
-            <div style="font-size: 9px; opacity: 0.5; margin-top: 5px; text-align: right; font-weight: 700;">${Math.round(progress)}% COMPLETADO</div>
+            <div style="font-size: 10px; opacity: 0.65; margin-top: 5px; text-align: right; font-weight: 700; font-family: monospace;">${Math.round(progress)}% COMPLETADO</div>
         ` : '';
 
         toast.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
-                <div style="font-size: 20px;">⚡</div>
-                <div style="flex: 1;">
-                    <div style="font-weight: 800; color: #818cf8; font-size: 11px; text-transform: uppercase;">${title}</div>
-                    <div style="font-size: 14px; color: #f8fafc; font-weight: 600;">${msg}</div>
+            <div style="display: flex; align-items: flex-start; gap: 11px;">
+                <div style="width: 28px; height: 28px; border-radius: 9px; flex: 0 0 28px; display: flex; align-items: center; justify-content: center; background: rgba(201, 169, 110, 0.16); border: 1px solid rgba(201, 169, 110, 0.32); font-size: 14px;">⚡</div>
+                <div style="flex: 1; min-width: 0;">
+                    <div style="font-weight: 800; color: #e6d3ab; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px;">${title}</div>
+                    <div style="font-size: 12.5px; color: #eef4ff; font-weight: 600; line-height: 1.35;">${msg}</div>
                 </div>
             </div>
             ${progressHtml}
         `;
 
         if (progress === null) {
-            setTimeout(() => {
-                if (toast) {
-                    toast.style.animation = 'sri-slide-out 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards';
-                    setTimeout(() => toast.remove(), 500);
+            this._toastTimer = setTimeout(() => {
+                if (toast && toast.isConnected) {
+                    toast.style.animation = 'sri-slide-out 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards';
+                    setTimeout(() => toast.remove(), 360);
                 }
             }, duration);
         }
@@ -1280,8 +1288,14 @@ class SriAssistantPanel {
                             {
                                 text: '👁 Solo llenar (no enviar)',
                                 action: async () => {
+                                    // CORREGIDO 08-dic-2026: antes saltaba derecho al
+                                    // formulario SIN extraer comprobantes — Compras se
+                                    // llenaba con lo que hubiera en memoria (a veces
+                                    // nada) en vez de los datos reales. Ahora extrae
+                                    // TODO primero (TURBO_FILL_ONLY) y llena con eso;
+                                    // igual nunca se auto-envía.
                                     await prepararDeclaracion('revisar');
-                                    this.runUnifiedWorkflow('NAVIGATE_AND_FILL', { monthIndex, year: detectedYear });
+                                    this.runUnifiedWorkflow('TURBO_FILL_ONLY', { monthIndex, year: detectedYear });
                                 },
                             },
                             {
@@ -1387,9 +1401,14 @@ class SriAssistantPanel {
      * Sugiere opciones de llenado al detectar el formulario del SRI (Fase 3)
      * ELITE FIX: Temporizador de 3s con resumen explícito de lo que se va a declarar y botón de DETENER.
      */
-    async suggestStep3(isAuto = false) {
+    async suggestStep3(isAuto = false, opts = {}) {
         if (this.state.isProcessing) return;
         this.clearCards();
+        // 👁 "Solo llenar (no enviar)" (08-dic-2026): llena TODO el formulario
+        // igual que el modo automático, pero nunca pulsa "Siguiente" ni pasa
+        // por el Cierre Mágico — se frena ahí para que el contador revise y
+        // envíe él mismo.
+        const soloLlenar = !!opts.soloLlenar;
 
         const storage = (await GhostMemory.getData()) || {};
         const clientInfo = this.extractClientInfo();
@@ -1434,10 +1453,14 @@ class SriAssistantPanel {
         const doFullFill = () => {
             if (cancelled) return;
             if (countdownInterval) clearInterval(countdownInterval);
-            this.handleFillForm('TODO');
+            this.handleFillForm('TODO', { avanzar: !soloLlenar });
         };
 
-        const autoTimerHtml = isAuto
+        const autoTimerHtml = soloLlenar
+            ? `<div style="text-align:center; margin:12px 0 8px; font-size:13px; color:#38bdf8; background:rgba(56,189,248,0.12); padding:10px; border-radius:10px; border:1px solid rgba(56,189,248,0.3); font-weight:700;">
+                👁 Llenando en: <b id="sri-fill-countdown" style="color:#38bdf8; font-size:22px; font-weight:900; margin-left:6px;">${secondsLeft}s</b> — no se envía solo
+               </div>`
+            : isAuto
             ? `<div style="text-align:center; margin:12px 0 8px; font-size:13px; color:#38bdf8; background:rgba(56,189,248,0.12); padding:10px; border-radius:10px; border:1px solid rgba(56,189,248,0.3); font-weight:700;">
                 ⏳ Declarando automáticamente en: <b id="sri-fill-countdown" style="color:#ef4444; font-size:22px; font-weight:900; margin-left:6px;">${secondsLeft}s</b>
                </div>`
@@ -1450,7 +1473,7 @@ class SriAssistantPanel {
         // arrancado. El avance se sigue por el HUD y por un aviso no bloqueante.
         if (isAuto) {
             this.showEliteToast({
-                title: `💎 Declarando ${pMonthName} ${pYear}`,
+                title: soloLlenar ? `👁 Llenando ${pMonthName} ${pYear} (sin enviar)` : `💎 Declarando ${pMonthName} ${pYear}`,
                 msg: `${clientInfo.name || 'Cliente'} · Ventas $${analysis.ventasIva} · Retenciones $${analysis.retenciones}`,
                 duration: 4000
             });
@@ -1937,13 +1960,22 @@ class SriAssistantPanel {
                     }
 
                     // 📦 Siguiente paso: el ATS. Se ofrece, no se fuerza.
+                    //
+                    // CORREGIDO 08-dic-2026: decía «FALTA EL ATS» como un hecho,
+                    // para TODOS los clientes — y no todos presentan ATS (lo dijo
+                    // el usuario: «solo un cliente se presenta ats»). No hay en la
+                    // extensión ningún dato que diga quién está obligado, así que
+                    // afirmarlo era una suposición disfrazada de dato (la misma
+                    // regla que el resto del proyecto ya respeta en todo lo demás).
+                    // Queda como recordatorio condicional, con una salida clara
+                    // para el cliente que no corresponde.
                     try {
                         const perTxt = typeof targetPeriodStr === 'string' ? targetPeriodStr : '';
                         this.showContextCard({
                             title: '✅ IVA presentado',
-                            subtitle: perTxt ? ('PERÍODO ' + perTxt + ' · FALTA EL ATS') : 'FALTA EL ATS',
-                            message: 'El comprobante quedó guardado. El <b>ATS</b> se arma con las ventas y las compras de este período.<br>' +
-                                '<span style="font-size:13px;color:#94a3b8">La web lo genera (ventas del 104 + compras) y acá lo subís con 📤.</span>',
+                            subtitle: perTxt ? ('PERÍODO ' + perTxt) : '',
+                            message: 'El comprobante quedó guardado.<br>' +
+                                '<span style="font-size:13px;color:#94a3b8">Si este cliente presenta <b>ATS</b>, se arma con las ventas y las compras de este período — la web lo genera y acá lo subís con 📤. Si no presenta ATS, ignorá este aviso.</span>',
                             icon: '🧾',
                             actionText: '📦 Ir a generar el ATS',
                             timeout: null,
@@ -1952,6 +1984,7 @@ class SriAssistantPanel {
                                 window.open(WEB, '_blank');
                             },
                             secondaryActions: [
+                                { text: 'No presenta ATS', action: () => {} },
                                 { text: '⏭ Después', action: () => {} },
                             ],
                         });
@@ -2205,7 +2238,7 @@ class SriAssistantPanel {
         
         // Efecto confeti visual simple
         const canvas = document.createElement('div');
-        canvas.style.cssText = 'position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:999999;';
+        canvas.style.cssText = 'position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:var(--sc-z-toast, 12000);';
         document.body.appendChild(canvas);
         for(let i=0; i<50; i++) {
             const p = document.createElement('div');
@@ -2222,7 +2255,7 @@ class SriAssistantPanel {
         this.clearCards();
         const card = document.createElement('div');
         card.className = 'elite-context-card final-report animate-pop-in';
-        card.style.cssText = 'position:fixed; top:20px; right:20px; z-index:999999; border-left:4px solid #f59e0b; width:320px;';
+        card.style.cssText = 'position:fixed; top:20px; right:20px; z-index:var(--sc-z-hud, 10000); border-left:4px solid #f59e0b; width:320px;';
         card.innerHTML = `
             <div class="card-header">
                 <span class="icon">🏆</span>
@@ -2270,7 +2303,7 @@ class SriAssistantPanel {
             -webkit-backdrop-filter: blur(25px) saturate(180%);
             box-shadow: 0 20px 50px rgba(0,0,0,0.45), 0 0 1px rgba(255,255,255,0.25);
             border-radius: 18px;
-            z-index: 999999;
+            z-index: var(--sc-z-riel, 11000);
             font-family: var(--sc-fuente, 'Manrope', system-ui, sans-serif);
             border: 1px solid rgba(255, 255, 255, 0.14);
             color: #f8fafc;
@@ -2340,7 +2373,7 @@ class SriAssistantPanel {
                     color: white;
                     font-family: 'Manrope', system-ui, sans-serif;
                     user-select: none;
-                    z-index: 1000000;
+                    z-index: var(--sc-z-riel, 11000);
                 }
                 .sri-elite-pill:hover {
                     background: rgba(15, 23, 42, 0.95);
@@ -2361,7 +2394,7 @@ class SriAssistantPanel {
                     border-radius: 28px;
                     padding: 30px;
                     box-shadow: 0 50px 100px -20px rgba(0, 0, 0, 0.8), 0 0 1px rgba(255, 255, 255, 0.5);
-                    z-index: 2147483647;
+                    z-index: var(--sc-z-modal, 13000);
                     animation: slideInElite 0.6s cubic-bezier(0.16, 1, 0.3, 1);
                     transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
                 }
@@ -2487,45 +2520,6 @@ class SriAssistantPanel {
         `;
         const tab = this.container.querySelector('#btn-panel-tab');
         if (tab) tab.onclick = () => this.toggleMinimize(false);
-    }
-
-    renderPillLegacy() {
-        if (!this.container) return; // ELITE FIX: Safety check
-        const info = this.extractClientInfo();
-        const clientName = info.name ? info.name.split(' ')[0] : 'SRI';
-
-        this.container.style.width = 'auto'; // Ajuste dinámico
-        this.container.innerHTML = `
-            <div id="sri-smart-hub" class="sri-elite-pill" role="toolbar" aria-label="Controles del asistente SRI" style="opacity: 0.95; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%;">
-                <div style="font-size: 16px;">💎</div>
-                <div style="font-size: 10px; font-weight: 700;">Panel ${escapeHtml(clientName)}</div>
-                <div id="btn-pill-skip" role="button" tabindex="0" aria-label="Omitir este cliente y pasar al siguiente" style="font-size: 12px; cursor: pointer; padding: 8px 12px; min-height: 32px; display: flex; align-items: center; background: rgba(245, 158, 11, 0.25); border: 1px solid rgba(245, 158, 11, 0.5); border-radius: 8px; font-weight: 800; color: #fbbf24;" title="Omitir este cliente y pasar al siguiente">⏭️ Omitir</div>
-                <div id="btn-force-scan" role="button" tabindex="0" aria-label="Forzar escaneo de obligaciones" style="font-size: 14px; cursor: pointer; padding: 8px 10px; min-width: 32px; min-height: 32px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.1); border-radius: 8px;" title="Forzar Escaneo de Obligaciones">🔍</div>
-                <div id="btn-force-sync" role="button" tabindex="0" aria-label="Sincronizar manualmente" style="font-size: 12px; cursor: pointer; padding: 8px 12px; min-height: 32px; display: flex; align-items: center; background: rgba(16,185,129,0.2); border: 1px solid rgba(16,185,129,0.4); border-radius: 8px; font-weight: 800; color: #10b981;" title="Sincronizar Manualmente (Si terminaste por fuera)">✨ Sync</div>
-            </div>
-        `;
-
-        const hub = this.container.querySelector('#sri-smart-hub');
-        hub.onclick = (e) => {
-            if (e.target.id === 'btn-pill-skip') {
-                e.stopPropagation();
-                this.omitirClienteActual();
-                return;
-            }
-            if (e.target.id === 'btn-force-scan') {
-                e.stopPropagation();
-                log.debug('🔍 [FORCE SCAN] Ejecutando escaneo manual...');
-                this.scanObligacionesSRI();
-                return;
-            }
-            if (e.target.id === 'btn-force-sync') {
-                e.stopPropagation();
-                log.debug('✨ [FORCE SYNC] Ejecutando cierre mágico manual...');
-                this.ejecutarCierreMagico();
-                return;
-            }
-            this.toggleMinimize(false);
-        };
     }
 
     async omitirClienteActual() {
@@ -3259,7 +3253,7 @@ class SriAssistantPanel {
             this.contextOverlay.style.cssText = `
                 position: fixed; top: 0; left: 0; width: 100%; height: 100%;
                 background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(12px);
-                z-index: 2147483646; animation: fadeIn 0.3s ease-out;
+                z-index: var(--sc-z-modal, 13000); animation: fadeIn 0.3s ease-out;
             `;
             document.body.appendChild(this.contextOverlay);
 
@@ -3963,16 +3957,37 @@ class SriAssistantPanel {
         }
     }
 
-    async handleFillForm(type) {
+    async handleFillForm(type, opts = {}) {
+        // `avanzar` (default true): si es false, llena TODO pero nunca pulsa
+        // "Siguiente" ni entra al Cierre Mágico — lo usa "👁 Solo llenar
+        // (no enviar)" (08-dic-2026) para dejar el formulario listo para
+        // revisión manual.
+        const avanzar = opts.avanzar !== false;
         // Acción deliberada del usuario: levanta una parada vieja de esta página.
         if (typeof limpiarParadaPedida === 'function') limpiarParadaPedida();
         this.log('⏳ Ejecutando acción...');
         try {
             const storage = (await GhostMemory.getData()) || {};
             if (!storage.facturas && !storage.retenciones) {
-                log.debug('ℹ️ Sin facturas previas en memoria. Procediendo con sugeridos y valores del formulario...');
+                // CRÍTICO (08-dic-2026): esto NO significa «el cliente no tiene
+                // compras» — significa que esta sesión nunca extrajo sus
+                // facturas (se entró manual, se cambió de cliente, etc.).
+                // Pasó de verdad: RAMIREZ ALVARADO ALEIDA MARLENE se declaró
+                // con Compras en $0 por este motivo, y SÍ se envió al SRI.
+                // Se llena igual con sugeridos/cero para no trabar la pantalla,
+                // pero se marca `iva_sin_ubicar` — el mismo freno que ya usa
+                // una factura con tarifa ambigua — para que el Cierre Mágico
+                // NUNCA envíe solo sobre un dato inventado. El contador revisa
+                // Compras a mano y envía él mismo si está de acuerdo.
+                log.warn('⚠️ Sin facturas extraídas en esta sesión. Se llena con cero, pero se frena el envío automático.');
                 storage.facturas = { totalFacturas: 0, iva15: { cantidad: 0, baseImponible: 0, montoIva: 0 }, iva0: { cantidad: 0, baseImponible: 0 } };
                 storage.retenciones = { totalRetenciones: 0, retIva: 0, retRenta: 0, baseImponible: 0 };
+                if (typeof anotarIvaSinUbicar === 'function') {
+                    await anotarIvaSinUbicar([
+                        'No se extrajeron facturas de Compras en esta sesión (sesión manual o cambio de cliente). ' +
+                        'Compras quedó en $0 por defecto — revisar en Comprobantes Recibidos antes de enviar.'
+                    ]);
+                }
             }
             if (type === 'TODO') {
                 const okLlenado = await autoLlenarFormulario(storage);
@@ -3982,6 +3997,19 @@ class SriAssistantPanel {
                     return false;
                 }
                 this.log('✅ Formulario Llenado Exitosamente.');
+                if (!avanzar) {
+                    this.log('👁 Solo llenar: formulario completo, sin enviar. Revisalo y presioná vos "Siguiente".');
+                    this.setStatus('👁 Listo para revisar — no se envía solo');
+                    this.showEliteToast({
+                        title: '👁 Formulario llenado (sin enviar)',
+                        msg: 'Revisá los valores. Cuando estés de acuerdo, presioná "Siguiente" vos mismo.',
+                        duration: 8000
+                    });
+                    // Se limpian las banderas de modo automático: un "solo
+                    // llenar" no debe dejar una próxima acción en modo auto.
+                    await SafeStorage.set({ autoDeclaration: false, soloLlenarSinEnviar: false }).catch(() => {});
+                    return true;
+                }
                 this.setStatus('✅ Avanzando a Siguiente...');
                 this.showEliteToast({
                     title: '⚡ Formulario Llenado',
@@ -4088,6 +4116,45 @@ class SriAssistantPanel {
             } else {
                 window.location.reload(); // Recargar para iniciar el flujo limpio
             }
+        } else if (workType === 'TURBO_FILL_ONLY') {
+            // 👁 "Solo llenar (no enviar)" (08-dic-2026): hasta acá este botón
+            // saltaba directo a NAVIGATE_AND_FILL, SIN extraer — llenaba
+            // Compras con lo que hubiera en memoria (a veces nada) en vez de
+            // los comprobantes reales del cliente. Ahora extrae TODO primero,
+            // igual que TURBO_FULL, pero con `autoDeclaration: false` y
+            // `soloLlenarSinEnviar: true`: llena el formulario entero y se
+            // frena ahí — nunca pulsa "Siguiente" ni entra al Cierre Mágico.
+            const ruc = await GhostMemory.getRuc();
+            this.log(`🧹 Limpiando memoria para RUC: ${ruc}...`);
+            await GhostMemory.clearCurrent();
+
+            await SafeStorage.set({
+                pendingAction: 'turbo_step1_facturas',
+                checkFacturas: true,
+                checkRetenciones: true,
+                checkNC: true,
+                workflowPeriod: period,
+                autoDeclaration: false,
+                soloLlenarSinEnviar: true,
+                sriAutomationPaused: false,
+                sri_master_switch_on: true,
+                actionTimestamp: Date.now(),
+                skipSafetyCheck: true
+            });
+
+            const isSriFillOnly = window.location.hostname.includes('sri.gob.ec');
+            if (!isSriFillOnly) {
+                this.log('⚠️ Por favor, logueate en el SRI para continuar.');
+                this.setWorking(false);
+                return;
+            }
+
+            if (!window.location.href.toLowerCase().includes('comprobantesrecibidos.jsf')) {
+                log.debug('🚀 [TURBO_FILL_ONLY] Navegando vía puente SSO a Comprobantes Recibidos...');
+                window.location.href = SRI_PUENTE_RECIBIDOS;
+            } else {
+                window.location.reload();
+            }
         } else if (workType === 'EXTRACT_DATA') {
             await SafeStorage.set({
                 pendingAction: 'autoFillSearch',
@@ -4109,10 +4176,19 @@ class SriAssistantPanel {
                 window.location.reload();
             }
         } else if (workType === 'NAVIGATE_AND_FILL') {
+            // 👁 (08-dic-2026) Este workType lo dispara también el fin de la
+            // extracción de TURBO_FILL_ONLY ("solo llenar"). Antes pisaba
+            // `autoDeclaration: true` sin mirar nada, así que un "solo
+            // llenar" que llegaba hasta acá terminaba auto-enviándose igual
+            // que un "completa". Ahora se respeta la bandera que ya haya en
+            // el storage: si venía de TURBO_FILL_ONLY, se mantiene en false.
+            const prevFlags = await SafeStorage.get(['soloLlenarSinEnviar']);
+            const soloLlenarActivo = prevFlags.soloLlenarSinEnviar === true;
             await SafeStorage.set({
                 pendingAction: 'startIvaNavigation',
                 workflowPeriod: period,
-                autoDeclaration: true,
+                autoDeclaration: !soloLlenarActivo,
+                soloLlenarSinEnviar: soloLlenarActivo,
                 sriAutomationPaused: false,
                 sri_master_switch_on: true, // 💎 BYPASS MODO REPOSO SI ES ORDEN MANUAL
                 actionTimestamp: Date.now(),
@@ -4734,10 +4810,7 @@ class SriAssistantPanel {
         this.render();
     }
 
-    async stopAutomation(requireConfirm = false) {
-        if (requireConfirm && !confirm('¿Desea detener la automatización?')) {
-            return;
-        }
+    async stopAutomation() {
         if (typeof marcarParadaPedida === 'function') marcarParadaPedida();
 
         // 🚦 Si hay un bucle vivo (semáforo en CORRIENDO/PAUSANDO/PAUSADO), la

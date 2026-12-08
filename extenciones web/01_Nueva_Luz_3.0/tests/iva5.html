@@ -510,11 +510,14 @@
   const barra = [...hud2.children].filter(c => c.tagName === 'BUTTON').map(b => b.id);
 
   // Lo que se ve sin abrir nada: los controles del lote y nada más.
-  // `slh-periodo` (🗓) entró con el selector de período objetivo. La lista se
-  // actualizó el 04-nov-2026: el bundle que corría este banco estaba viejo y
-  // todavía no lo tenía, así que el banco pasaba por desactualizado, no por sano.
+  // Lista actualizada el 07-dic-2026: una auditoría de diseño encontró que
+  // slh-paso, slh-aqui, slh-omitidos, slh-omitir, slh-cerrar y slh-cajon-btn
+  // (¡el botón que abre el cajón 🧰!) quedaban escondidos dentro del div
+  // #slh-herramientas, visible solo tras apretar "⋯" — un segundo nivel de
+  // menú escondido dentro de otro. Se sacaron a la fila base, junto a ▶/⋯/🛑.
   push('en la barra quedan los del lote',
-     barra, ['slh-play','slh-mas','slh-stop']);
+     barra, ['slh-play','slh-paso','slh-aqui','slh-omitidos','slh-omitir',
+              'slh-cerrar','slh-cajon-btn','slh-mas','slh-stop']);
   push('el 🛑 sigue a la vista, que es el que importa',
        barra.includes('slh-stop'), true);
 push('y el ▶ también', barra.includes('slh-play'), true);

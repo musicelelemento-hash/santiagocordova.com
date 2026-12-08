@@ -710,6 +710,12 @@ const SC_ICONOS = {
     panel: "<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9\"/><path d=\"M13.7 21a2 2 0 0 1-3.4 0\"/></svg>",
     stop: "<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"currentColor\" stroke=\"none\"><rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\"/></svg>",
     cal: "<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"17\" rx=\"2\"/><path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><path d=\"M3 10h18\"/></svg>",
+    // Capa de experiencia (08_experiencia.js): ojo del modo de vista, resumen
+    // de la corrida y lanzador de clientes — antes emojis sueltos (👁 📋 🧑),
+    // ahora línea Lucide como el resto del HUD (07-dic-2026).
+    ojo: "<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg>",
+    resumen: "<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 2h6a1 1 0 0 1 1 1v2H8V3a1 1 0 0 1 1-1z\"/><path d=\"M6 4h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z\"/><path d=\"M8 11h8\"/><path d=\"M8 15h8\"/><path d=\"M8 19h5\"/></svg>",
+    persona: "<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"10\" cy=\"8\" r=\"3.2\"/><path d=\"M4.5 20c0-3.5 2.6-6 5.5-6s5.5 2.5 5.5 6\"/><circle cx=\"18\" cy=\"17\" r=\"3\"/><path d=\"M22 21l-1.6-1.6\"/></svg>",
 };
 const MESES_CORTOS = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
 
@@ -740,7 +746,7 @@ const SriLoopHUD = {
         // confundir nuestros botones con los del portal.
         el.setAttribute('data-sc-ui', 'hud');
         el.style.cssText = [
-            'position:fixed', 'z-index:2147483646', 'right:18px', 'bottom:18px',
+            'position:fixed', 'z-index:var(--sc-z-hud,10000)', 'right:18px', 'bottom:18px',
             'display:flex', 'align-items:center', 'gap:8px',
             // Sin esto el HUD se salía de la pantalla en una ventana angosta,
             // y con él se iban los botones que frenan el lote.
@@ -756,7 +762,6 @@ const SriLoopHUD = {
         el.innerHTML = [
             '<span id="slh-drag" title="Arrastrar" style="opacity:0.45;padding:0 2px;cursor:grab">⠿</span>',
             '<button id="slh-play" aria-label="Reanudar o pausar el lote" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer">▶</button>',
-            '<div id="slh-herramientas" class="slh-herramientas">',
             '<button id="slh-paso" aria-label="Modo paso a paso: frenar al empezar cada fase" title="Modo paso a paso: el lote frena al empezar cada fase y ▶ da un paso" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(148,163,184,0.16);color:#cbd5e1">👣</button>',
             '<div style="display:flex;flex-direction:column;line-height:1.25;min-width:104px">',
             '  <span id="slh-estado" role="status" aria-live="polite" aria-atomic="true" style="font-weight:800;font-size:11px">DETENIDO</span>',
@@ -764,7 +769,6 @@ const SriLoopHUD = {
             '  <span id="slh-orden" style="font-size:9px;opacity:0.45;font-family:monospace"></span>',
             '</div>',
             '<button id="slh-aqui" aria-label="Declarar al contribuyente que está logueado ahora" title="Declarar al contribuyente que está logueado ahora" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(56,189,248,0.16);color:#7dd3fc">🎯</button>',
-            '<button id="slh-pdfs" aria-label="Traer todos los comprobantes de este contribuyente" title="Traer TODOS los comprobantes de declaraciones de este contribuyente" style="display:none;border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(74,222,128,0.16);color:#4ade80">🧾</button>',
             '<button id="slh-omitidos" aria-label="Ver los clientes que quedaron sin declarar y por qué" title="Clientes que quedaron sin declarar y por qué" style="display:none;border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(245,158,11,0.18);color:#fbbf24">⚠️ 0</button>',
             // Omitir y cerrar vienen de la píldora que se retiró: son acciones
             // del lote y su sitio es acá, junto al estado.
@@ -774,6 +778,8 @@ const SriLoopHUD = {
             '<button id="slh-cerrar" aria-label="Cerrar la declaración: valida y, si está limpia, la envía" title="Cerrar la declaración: valida el resumen y, si el saldo es $0 y no hay inconsistencias, la ENVÍA" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(16,185,129,0.18);color:#5eead4">🏁</button>',
             '<span style="width:1px;align-self:stretch;background:rgba(255,255,255,0.12);margin:0 2px"></span>',
             '<button id="slh-cajon-btn" aria-label="Herramientas" aria-expanded="false" aria-controls="slh-cajon" title="Herramientas: comprobantes, registro, cola, bitácora, proveedores, casilleros…" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(148,163,184,0.16);color:#cbd5e1">🧰</button>',
+            '<div id="slh-herramientas" class="slh-herramientas">',
+            '<button id="slh-pdfs" aria-label="Traer todos los comprobantes de este contribuyente" title="Traer TODOS los comprobantes de declaraciones de este contribuyente" style="display:none;border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(74,222,128,0.16);color:#4ade80">🧾</button>',
             '<button id="slh-registro" aria-label="Ver qué declaraciones tienen su comprobante guardado" title="Registro: qué se declaró y de cuáles está guardado el comprobante" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(167,139,250,0.18);color:#c4b5fd">📊</button>',
             '<button id="slh-migrar" aria-label="Migrar a la nube los comprobantes que quedaron dentro de la base" title="Migrar comprobantes que están guardados dentro de la base de datos" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(251,191,36,0.16);color:#fcd34d">📦</button>',
             '<button id="slh-subida" aria-label="Probar si la subida de comprobantes a la nube funciona" title="Probar la subida a la nube (dice por qué falla cada camino)" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(94,234,212,0.16);color:#5eead4">🔌</button>',
@@ -802,9 +808,8 @@ const SriLoopHUD = {
             // igual de rojo en la barra de arriba que NO lo frenaba; se quitó.
             // Éste va rotulado: si es el que hay que apretar cuando algo va
             // mal, tiene que decir lo que hace sin pasar el mouse por encima.
-            '<button id="slh-mas" aria-label="Mas herramientas" aria-expanded="false" title="Herramientas y opciones" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;cursor:pointer;background:rgba(148,163,184,0.14);color:#cbd5e1">&#8943;</button>',
+            '<button id="slh-mas" aria-label="Más: período objetivo y anexo ICE" aria-expanded="false" title="Más: período objetivo del lote y herramientas del anexo ICE (solo aparecen en su pantalla)" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;cursor:pointer;background:rgba(148,163,184,0.14);color:#cbd5e1">&#8943;</button>',
             '<button id="slh-stop" aria-label="Parada de emergencia: detiene el lote" title="Parada de emergencia: detiene el lote" style="border:none;border-radius:10px;padding:8px 10px;min-width:34px;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-weight:800;font-size:13px;cursor:pointer;background:rgba(239,68,68,0.2);color:#fca5a5;padding:8px 12px">🛑 Detener</button>',
-            '</div>',
             // El cajón de herramientas: en su propia línea, para no empujar la
             // botonera del lote fuera de la pantalla.
             '<div id="slh-cajon" style="display:none;flex-basis:100%;flex-wrap:wrap;gap:6px;padding-top:8px;margin-top:2px;border-top:1px solid rgba(255,255,255,0.10)"></div>',
@@ -853,7 +858,7 @@ const SriLoopHUD = {
                 '.slh-p{display:flex;align-items:center;gap:7px;padding:2px 0;animation:slh-entra .25s ease-out}',
                 '.slh-punto{width:8px;height:8px;border-radius:50%;flex:0 0 8px}',
                 '.slh-activo .slh-punto{animation:slh-latido 1.1s ease-in-out infinite}',
-                '.slh-linea{height:2px;flex:1;border-radius:2px;background-image:repeating-linear-gradient(90deg,rgba(125,211,252,.55) 0 7px,transparent 7px 14px);background-size:22px 2px;animation:slh-avance .8s linear infinite}',
+                '.slh-linea{height:2px;flex:1;border-radius:2px;background-image:repeating-linear-gradient(90deg,rgba(78,222,163,.55) 0 7px,transparent 7px 14px);background-size:22px 2px;animation:slh-avance .8s linear infinite}',
                 // Cambio de cliente: un destello corto, lo justo para que el ojo lo registre.
                 '@keyframes slh-salta{0%{transform:translateY(6px);opacity:0}55%{transform:translateY(-2px)}100%{transform:none;opacity:1}}',
                 '.slh-salta{animation:slh-salta .45s cubic-bezier(.22,1,.36,1)}',
@@ -888,10 +893,26 @@ const SriLoopHUD = {
                 'transition:transform .16s cubic-bezier(.16,1,.3,1),filter .16s,box-shadow .2s}',
                 '#sri-loop-hud button:hover{transform:translateY(-1px);' +
                 'box-shadow:0 6px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.16)}',
-                '#sri-loop-hud button#slh-stop,#sri-loop-hud button#slh-periodo{' +
+                '#sri-loop-hud button#slh-stop,#sri-loop-hud button#slh-periodo,#sri-loop-hud button#slh-cajon-btn{' +
                 'width:auto;min-width:0;border-radius:11px!important;padding:0 10px!important;' +
                 'font-size:10px!important;font-family:var(--font-mono,monospace);' +
                 'letter-spacing:.06em;text-transform:uppercase}',
+                // Cajón de menús internos: tarjetas legibles con descripción en 2 columnas.
+                '#slh-cajon{max-height:min(58vh,420px);overflow-y:auto;padding-right:2px;gap:10px!important;flex-direction:column}',
+                '#slh-cajon::-webkit-scrollbar{width:5px}',
+                '#slh-cajon::-webkit-scrollbar-thumb{background:rgba(201,169,110,.35);border-radius:999px}',
+                '#slh-cajon .sc-cajon-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 4px;border-bottom:1px solid rgba(201,169,110,.22)}',
+                '#slh-cajon .sc-cajon-head b{font-family:var(--font-mono,monospace);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#e6d3ab}',
+                '#slh-cajon .sc-cajon-head span{font-size:10px;opacity:.55}',
+                '#slh-cajon .sc-grupo{display:flex;flex-direction:column;gap:6px}',
+                '#slh-cajon .sc-grupo-titulo{font-family:var(--font-mono,monospace);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#C9A96E;opacity:.9;padding-left:2px}',
+                '#slh-cajon .sc-grupo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}',
+                '#slh-cajon .sc-tool-card{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);cursor:pointer;transition:background .16s,border-color .16s,transform .16s}',
+                '#slh-cajon .sc-tool-card:hover{background:rgba(201,169,110,.10);border-color:rgba(201,169,110,.38);transform:translateY(-1px)}',
+                '#slh-cajon .sc-tool-card button{flex:0 0 auto}',
+                '#slh-cajon .sc-tool-meta{display:flex;flex-direction:column;min-width:0;gap:1px}',
+                '#slh-cajon .sc-tool-title{font-size:11.5px;font-weight:700;color:#eef4ff;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+                '#slh-cajon .sc-tool-desc{font-size:10px;color:rgba(213,228,250,.64);line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
                 '#slh-estado{font-family:var(--font-mono,monospace);font-size:9.5px;' +
                 'letter-spacing:.14em;text-transform:uppercase;color:#e6d3ab}',
                 '#slh-detalle{font-family:var(--font-mono,monospace);font-size:9px;' +
@@ -907,8 +928,8 @@ const SriLoopHUD = {
                 'mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0)}',
                 // Iconos SVG y textos dentro de los botones.
                 '#sri-loop-hud{transition:padding .3s cubic-bezier(.16,1,.3,1),gap .3s ease}',
-                '#sri-loop-hud.slh-min{gap:5px;padding:8px 10px}',
-                '#sri-loop-hud.slh-min .slh-opcional{display:none!important}',
+                '#sri-loop-hud.slh-min{gap:6px;padding:7px 11px;border-radius:999px}',
+                '#sri-loop-hud.slh-min .slh-opcional,#sri-loop-hud.slh-min #slh-orden,#sri-loop-hud.slh-min #slh-mas,#sri-loop-hud.slh-min #slh-herramientas,#sri-loop-hud.slh-min #slh-cajon{display:none!important}',
                 '#slh-herramientas{display:none;flex-basis:100%;flex-wrap:wrap;gap:5px;padding-top:8px;margin-top:2px;border-top:1px solid rgba(255,255,255,.10)}',
                 // Accesibilidad (UI/UX Pro Max §1 y §7): foco visible y respeto por reduced-motion.
                 '#sri-loop-hud button:focus-visible{outline:2px solid #C9A96E;outline-offset:2px}',
@@ -920,7 +941,7 @@ const SriLoopHUD = {
                 '#sri-loop-hud button span{font-size:10px;font-family:var(--font-mono,monospace);letter-spacing:.04em;margin-left:5px;text-transform:uppercase}',
                 '#sri-loop-hud button#slh-omitidos{width:auto;min-width:38px;border-radius:10px!important;padding:0 7px!important}',
                 '#sri-loop-hud button#slh-omitidos span{margin-left:3px;font-size:11px}',
-                '#slh-estado{font-size:10.5px!important}',
+                '#slh-estado{font-size:11px!important}',
                 // Cola visual: orden por vencimiento, actual resaltado.
                 '#slh-cola-panel .scq-head{display:flex;align-items:center;gap:6px;font-size:10px;opacity:.85;margin-bottom:6px}',
                 '#slh-cola-panel .scq-head b{color:#4edea3}',
@@ -959,6 +980,8 @@ const SriLoopHUD = {
             ['slh-auditoria', 'auditoria'], ['slh-panel', 'panel']
             ].forEach(([id, clave]) => poner(id, clave));
 
+            const cajonBtn = el.querySelector('#slh-cajon-btn');
+            if (cajonBtn && SC_ICONOS.cajon) cajonBtn.innerHTML = SC_ICONOS.cajon + '<span>Menús</span>';
             const playBtn = el.querySelector('#slh-play');
             if (playBtn) playBtn.innerHTML = SC_ICONOS.play;
             const stopBtn = el.querySelector('#slh-stop');
@@ -1566,31 +1589,35 @@ el.querySelector('#slh-mapear-anexo').addEventListener('click', async (ev) => {
         // Los botones no se recrean: se MUEVEN al cajón. Así los handlers, que
         // se enganchan más abajo buscando por id, siguen encontrándolos.
         const HERRAMIENTAS = [
-            ['slh-pdfs',        'Comprobantes'],
-            ['slh-registro',    'Registro'],
-            ['slh-cola',        'La cola'],
-            ['slh-bitacora',    'Bitácora'],
-            ['slh-proveedores', 'Proveedores'],
-            ['slh-notas',       'Notas de venta'],
-            ['slh-casilleros',  'Casilleros'],
-            ['slh-ir',          'Ir a…'],
-            ['slh-chequeo',     'Chequeo'],
-            ['slh-sincronizar', 'Sincronizar'],
-            ['slh-probarclaves','Probar claves'],
-            ['slh-extractor',   'Extractor'],
-            ['slh-auditoria',   'Períodos'],
-            ['slh-subida',      'Probar subida'],
-            ['slh-migrar',      'Migrar a la nube'],
-            ['slh-panel',       'Panel']
+            ['slh-pdfs',        'Comprobantes',   'Baja PDFs ya declarados del cliente'],
+            ['slh-registro',    'Registro',       'Qué declaraciones tienen su PDF guardado'],
+            ['slh-cola',        'La cola',        'Quién ya pasó, quién sigue y quién faltó'],
+            ['slh-bitacora',    'Bitácora',       'Historial de la corrida para revisar'],
+            ['slh-proveedores', 'Proveedores',    'Clasificación de compras y crédito tributario'],
+            ['slh-notas',       'Notas de venta', 'Pedir 508 y 117 antes de llenar el 104'],
+            ['slh-ir',          'Ir a pantalla…', 'Saltar a recibidos, IVA, consultas o perfil'],
+            ['slh-extractor',   'Extractor',      'Saca totales de facturas, retenciones y NC'],
+            ['slh-casilleros',  'Casilleros',     'Inspecciona los IDs reales del formulario'],
+            ['slh-auditoria',   'Períodos',       'Audita PDFs archivados con año del RUC'],
+            ['slh-sincronizar', 'Sincronizar',    'Baja claves de la web y limpia bloqueos'],
+            ['slh-probarclaves','Probar claves',  'Verifica claves una por una sin declarar'],
+            ['slh-chequeo',     'Chequeo',        'Diagnóstico rápido antes de correr el lote'],
+            ['slh-subida',      'Probar subida',  'Verifica si la nube guarda bien los PDFs'],
+            ['slh-migrar',      'Migrar a la nube', 'Sube a la nube comprobantes en base local'],
+            ['slh-panel',       'Panel lateral',  'Abre el riel lateral con lista y progreso']
         ];
         const cajon = el.querySelector('#slh-cajon');
-        // Agrupadas por para qué sirven. Sueltas eran 16 celdas en fila y el
-        // cajón crecía hasta tapar media pantalla justo cuando hay que mirar
-        // el portal.
+        if (cajon) {
+            const head = document.createElement('div');
+            head.className = 'sc-cajon-head';
+            head.innerHTML = '<b>Menús internos · Nueva Luz</b><span>Clic en cualquier tarjeta · Esc para cerrar</span>';
+            cajon.appendChild(head);
+        }
+        // Agrupadas por para qué sirven, en tarjetas legibles con descripción.
         const grupoDe = (id) => {
-            if (['slh-casilleros', 'slh-ir', 'slh-extractor', 'slh-auditoria'].includes(id)) return 'Portal';
-            if (['slh-chequeo', 'slh-sincronizar', 'slh-probarclaves', 'slh-subida', 'slh-migrar', 'slh-panel'].includes(id)) return 'Sistema';
-            return 'Datos';
+            if (['slh-casilleros', 'slh-ir', 'slh-extractor', 'slh-auditoria'].includes(id)) return 'Portal SRI';
+            if (['slh-chequeo', 'slh-sincronizar', 'slh-probarclaves', 'slh-subida', 'slh-migrar', 'slh-panel'].includes(id)) return 'Sistema y Claves';
+            return 'Datos y Comprobantes';
         };
         const grupos = {};
         const grupoDeNombre = (nombre) => {
@@ -1600,26 +1627,40 @@ el.querySelector('#slh-mapear-anexo').addEventListener('click', async (ev) => {
             const t = document.createElement('div');
             t.className = 'sc-grupo-titulo';
             t.textContent = nombre;
+            const grid = document.createElement('div');
+            grid.className = 'sc-grupo-grid';
             g.appendChild(t);
+            g.appendChild(grid);
             cajon.appendChild(g);
-            grupos[nombre] = g;
-            return g;
+            grupos[nombre] = grid;
+            return grid;
         };
-        HERRAMIENTAS.forEach(([id, rotulo]) => {
+        HERRAMIENTAS.forEach(([id, rotulo, desc]) => {
             const b = el.querySelector('#' + id);
             if (!b || !cajon) return;
             const celda = document.createElement('div');
+            celda.className = 'sc-tool-card';
             celda.setAttribute('data-celda', id);
-            celda.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:3px;width:calc(25% - 3px);min-width:0';
-            // Dentro del cajón todos se ven; quien decide si una herramienta
-            // corresponde es pintar(), y lo hace sobre la celda entera para no
-            // dejar un rótulo huérfano.
+            celda.setAttribute('title', desc);
             b.style.display = 'inline-flex';
             celda.appendChild(b);
+            const meta = document.createElement('div');
+            meta.className = 'sc-tool-meta';
             const t = document.createElement('span');
+            t.className = 'sc-tool-title';
             t.textContent = rotulo;
-            t.style.cssText = 'font-size:10px;opacity:0.78;text-align:center;line-height:1.25;min-height:24px';
-            celda.appendChild(t);
+            const d = document.createElement('span');
+            d.className = 'sc-tool-desc';
+            d.textContent = desc;
+            meta.appendChild(t);
+            meta.appendChild(d);
+            celda.appendChild(meta);
+            celda.addEventListener('click', (ev) => {
+                if (ev.target !== b && !b.contains(ev.target)) {
+                    ev.stopPropagation();
+                    b.click();
+                }
+            });
             grupoDeNombre(grupoDe(id)).appendChild(celda);
         });
 
@@ -1855,7 +1896,7 @@ el.querySelector('#slh-mapear-anexo').addEventListener('click', async (ev) => {
                 '@keyframes sc-fila{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}',
                 '@keyframes sc-halo{0%,100%{box-shadow:0 0 0 0 rgba(125,211,252,.35)}50%{box-shadow:0 0 0 12px rgba(125,211,252,0)}}',
                 '#sc-saludo{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);',
-                '  z-index:2147483647;width:min(420px,86vw);max-height:86vh;overflow:auto;',
+                '  z-index:var(--sc-z-hud,10000);width:min(420px,86vw);max-height:86vh;overflow:auto;',
                 '  padding:22px 24px}',
                 '#sc-saludo.sc-entra{animation:sc-sube .42s cubic-bezier(.22,1,.36,1)}',
                 '#sc-saludo.sc-entra .sc-fila{animation:sc-fila .35s ease-out}',
@@ -2314,12 +2355,16 @@ el.querySelector('#slh-mapear-anexo').addEventListener('click', async (ev) => {
         if (this._ultimoEstado === 'CORRIENDO') this._programarMinimizado();
     },
 
-    /** A los 10 s sin interacción, deja sólo estado + acciones de control. */
+    /** A los 8 s sin interacción (y sin menús abiertos), deja sólo pastilla mínima. */
     _programarMinimizado() {
         clearTimeout(this._timerMin);
         this._timerMin = setTimeout(() => {
-            if (this._el && this._ultimoEstado === 'CORRIENDO') this._el.classList.add('slh-min');
-        }, 10000);
+            if (!this._el || this._ultimoEstado !== 'CORRIENDO') return;
+            const cajon = this._el.querySelector('#slh-cajon');
+            const hayCajon = cajon && cajon.style.display === 'flex';
+            const hayPanel = Array.from(this._el.querySelectorAll('[id$="-panel"]')).some((p) => p.style.display !== 'none' && p.style.display !== '');
+            if (!hayCajon && !hayPanel) this._el.classList.add('slh-min');
+        }, 8000);
     },
 
     async pintarCola() {
@@ -2523,7 +2568,7 @@ el.querySelector('#slh-mapear-anexo').addEventListener('click', async (ev) => {
 
         // En el DOM del portal va sólo lo que hace falta ver. Nunca una clave.
         panel.innerHTML =
-            '<div style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:99999999;' +
+            '<div style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:var(--sc-z-modal,13000);' +
             'display:flex;align-items:center;justify-content:center;background:rgba(3,7,18,0.78);' +
             'backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-sizing:border-box;padding:16px;' +
             'font-family:\'Manrope\',\'Inter\',system-ui,sans-serif;">' +
@@ -3487,7 +3532,7 @@ el.querySelector('#slh-mapear-anexo').addEventListener('click', async (ev) => {
             font-weight: 700;
             cursor: pointer;
             transition: all 0.2s ease;
-            z-index: 9999;
+            z-index: var(--sc-z-hud, 10000);
         `;
         chip.innerHTML = `
             <span style="font-size: 16px;">📥</span>
@@ -5063,143 +5108,6 @@ async function ejecutarNavegacionDeclaracion(periodData) {
 // UI GHOST - NOTIFICACIONES ELEGANTES
 // ============================================
 
-function showEliteToast(data, workflowPeriod) {
-    if (document.getElementById('sri-elite-toast')) {
-        document.getElementById('sri-elite-toast').remove();
-    }
-
-    const toast = document.createElement('div');
-    toast.id = 'sri-elite-toast';
-    toast.style.cssText = `
-        position: fixed;
-        bottom: -250px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 360px;
-        background: rgba(15, 23, 42, 0.85);
-        backdrop-filter: blur(20px) saturate(180%);
-        -webkit-backdrop-filter: blur(20px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 28px;
-        padding: 24px;
-        color: white;
-        z-index: 1000000;
-        box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.6), 0 0 1px rgba(255, 255, 255, 0.3);
-        font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-        transition: all 1s cubic-bezier(0.16, 1, 0.3, 1);
-        opacity: 0;
-    `;
-
-    // Formatear valores con 2 decimales
-    const retIvaFormateado = typeof data.retIva === 'number' ? data.retIva.toFixed(2) : (data.retIva || '0.00');
-    const retRentaFormateado = typeof data.retRenta === 'number' ? data.retRenta.toFixed(2) : (data.retRenta || '0.00');
-
-    toast.innerHTML = `
-        <div style="display: flex; flex-direction: column; gap: 18px;">
-            <div style="display: flex; align-items: center; gap: 14px;">
-                <div style="width: 44px; height: 44px; background: linear-gradient(135deg, #059669 0%, #10b981 100%); border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 22px; box-shadow: 0 8px 16px rgba(16, 185, 129, 0.3);">✅</div>
-                <div>
-                    <div style="color: #10b981; font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; line-height: 1.2;">Extracción Exitosa</div>
-                    <div style="font-size: 10px; opacity: 0.6; font-weight: 600;">OPERACIÓN TURBO COMPLETADA</div>
-                </div>
-            </div>
-            
-            <div style="height: 1px; background: linear-gradient(to right, transparent, rgba(255,255,255,0.1), transparent);"></div>
-            
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-                <div style="font-size: 13px; font-weight: 800; color: #818cf8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">👤 ${escapeHtml(data.clientName || 'Cliente Detectado')}</div>
-                <div style="font-size: 11px; opacity: 0.8; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-                    <span style="opacity: 0.5;">📅</span> ${data.periodo || 'Mes Anterior'}
-                </div>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                <div style="background: rgba(255,255,255,0.03); padding: 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.05); display: flex; flex-direction: column; gap: 4px;">
-                    <div style="font-size: 9px; color: #94a3b8; font-weight: 800; text-transform: uppercase;">Facturas</div>
-                    <div style="font-size: 18px; font-weight: 900; letter-spacing: -0.02em;">${data.facturasCount || 0}</div>
-                    <div style="font-size: 9px; font-weight: 700;">
-                        <span style="color: #10b981;">${data.facturasIva || 0}</span> IVA | 
-                        <span style="color: #6366f1;">${data.facturas0 || 0}</span> 0%
-                    </div>
-                </div>
-                <div style="background: rgba(255,255,255,0.03); padding: 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.05); display: flex; flex-direction: column; gap: 4px;">
-                    <div style="font-size: 9px; color: #94a3b8; font-weight: 800; text-transform: uppercase;">Retenciones</div>
-                    <div style="font-size: 18px; font-weight: 900; letter-spacing: -0.02em;">${data.retCount || 0}</div>
-                    <div style="font-size: 9px; font-weight: 800; display: flex; flex-direction: column; gap: 2px;">
-                        <span style="color: #a855f7;">IVA: $${retIvaFormateado}</span>
-                        <span style="color: #ec4899;">RENTA: $${retRentaFormateado}</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- NOTAS DE CRÉDITO (SINGLE MONTH REPORT) -->
-            <div style="background: rgba(244, 63, 94, 0.08); padding: 14px; border-radius: 20px; border: 1px solid rgba(244, 63, 94, 0.2); display: flex; justify-content: space-between; align-items: center;">
-                <div>
-                    <div style="font-size: 9px; color: #f43f5e; font-weight: 800; text-transform: uppercase; margin-bottom: 2px;">Notas de Crédito</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #f43f5e;">$${parseFloat(data.ncTotal || 0).toFixed(2)}</div>
-                </div>
-                <div style="text-align: right;">
-                    <div style="font-size: 10px; font-weight: 800; opacity: 0.6;">${data.ncCount || 0} DOCUMENTOS</div>
-                </div>
-            </div>
-
-            <div style="background: rgba(0,0,0,0.2); padding: 10px; border-radius: 12px; font-size: 9px; color: #cbd5e1; font-weight: 600; line-height: 1.4;">
-                <div style="color: #94a3b8; font-size: 8px; text-transform: uppercase; margin-bottom: 4px;">Documentos Extraídos:</div>
-                <div style="word-break: break-all;">${data.retList || '-'}</div>
-            </div>
-            
-            <button id="sri-toast-nav-btn" style="background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%); color: white; border: none; border-radius: 16px; padding: 12px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3); transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px;">
-                🚀 IR A DECLARACIÓN ✨
-            </button>
-            <div style="font-size: 9px; text-align: center; opacity: 0.4; font-weight: 600;">LOS DATOS YA ESTÁN EN LA EXTENSIÓN 💎</div>
-        </div>
-    `;
-
-    document.body.appendChild(toast);
-
-    const navBtn = toast.querySelector('#sri-toast-nav-btn');
-    if (navBtn) {
-        navBtn.onclick = async () => {
-            navBtn.innerText = '🔄 CARGANDO...';
-            navBtn.style.opacity = '0.7';
-
-            let periodToUse = workflowPeriod;
-            if (!periodToUse) {
-                const ahora = new Date();
-                const mesAnterior = new Date(ahora.getFullYear(), ahora.getMonth() - 1, 1);
-                periodToUse = {
-                    year: mesAnterior.getFullYear(),
-                    monthIndex: mesAnterior.getMonth()
-                };
-            }
-
-            await SafeStorage.set({
-                pendingAction: 'startIvaNavigation',
-                workflowPeriod: periodToUse,
-                autoDeclaration: true,
-                sri_master_switch_on: true,
-                actionTimestamp: Date.now()
-            });
-
-            window.location.href = SRI_PUENTE_FORMULARIO_IVA;
-        };
-    }
-
-    setTimeout(() => {
-        toast.style.bottom = '30px';
-        toast.style.opacity = '1';
-    }, 100);
-
-    const autoCloseTime = (data && data.duration) ? data.duration : 3000;
-    setTimeout(() => {
-        if (toast.parentNode) {
-            toast.style.bottom = '-500px';
-            toast.style.opacity = '0';
-            setTimeout(() => toast.remove(), 600);
-        }
-    }, autoCloseTime);
-}
-
 function showBulkEliteToast(totals, bulkFlow, workflowPeriod) {
     if (document.getElementById('sri-bulk-toast')) {
         document.getElementById('sri-bulk-toast').remove();
@@ -5235,7 +5143,7 @@ function showBulkEliteToast(totals, bulkFlow, workflowPeriod) {
         border-radius: 28px;
         padding: 30px;
         color: white;
-        z-index: 1000001;
+        z-index: var(--sc-z-toast, 12000);
         box-shadow: 0 50px 100px -20px rgba(0, 0, 0, 0.8), 0 0 1px rgba(255, 255, 255, 0.5);
         font-family: 'Inter', sans-serif;
     `;
@@ -5601,7 +5509,7 @@ function showBulkEliteToast(totals, bulkFlow, workflowPeriod) {
                     border-radius: 6px;
                     font-size: 10px;
                     font-weight: 800;
-                    z-index: 1000002;
+                    z-index: var(--sc-z-toast, 12000);
                     pointer-events: none;
                     top: ${e.clientY - 30}px;
                     left: ${e.clientX}px;

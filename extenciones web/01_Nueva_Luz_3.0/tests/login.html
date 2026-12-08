@@ -93,6 +93,64 @@
   d=loQueDiceElFormularioDeAcceso();
   push('no se toma un error ajeno al login', d.aviso, '');
 
+  // ══ F · el enlace fijo del login NO es un bloqueo ═══════════════════════
+  sec('F · el enlace «Generar o recuperar clave» no es un mensaje');
+  // La pantalla real del SRI trae SIEMPRE, debajo de «Ingresar», el enlace
+  // «Generar o recuperar clave» (captura 02 de la Biblia). Leerlo como si el
+  // portal hubiera avisado un bloqueo fue el fallo del 03-dic-2026: marcó como
+  // bloqueados a TODOS los contribuyentes y el lote se saltó entero.
+  P.innerHTML='<div id="kc-content-wrapper">'+
+              FORM('<a href="opciones-clave.jsf">Generar o recuperar clave</a>')+
+              '</div>';
+  d=loQueDiceElFormularioDeAcceso();
+  push('el texto del login ya no trae el enlace', /recuperar/i.test(d.texto), false);
+  push('no hay cartel de error',                  d.aviso, '');
+  push('y NO es bloqueo de la cuenta',            avisoDeBloqueoDelPortal(d.aviso, d.texto), false);
+
+  // Aunque el «enlace» sea un div clickeable (Angular), tampoco.
+  P.innerHTML='<div id="kc-content-wrapper">'+
+              FORM('<div role="link">Generar o recuperar clave</div>')+
+              '</div>';
+  d=loQueDiceElFormularioDeAcceso();
+  push('un div con role=link tampoco cuenta',     /recuperar/i.test(d.texto), false);
+
+  // Y en texto libre, «recuperar clave» a secas no alcanza: se exige la frase.
+  push('texto libre con sólo el enlace',          avisoDeBloqueoDelPortal('', 'Generar o recuperar clave'), false);
+
+  // ══ G · cuando el portal SÍ avisa un bloqueo ════════════════════════════
+  sec('G · el bloqueo de verdad se sigue viendo');
+  P.innerHTML='<div id="kc-content-wrapper">'+
+              FORM('<div class="alert alert-error">Clave bloqueada, acceda a recuperar clave.</div>')+
+              '</div>';
+  d=loQueDiceElFormularioDeAcceso();
+  push('el cartel del portal llega',              /Clave bloqueada/i.test(d.aviso), true);
+  push('y se reconoce como bloqueo',              avisoDeBloqueoDelPortal(d.aviso, d.texto), true);
+  push('un cartel con sólo el enlace no',         avisoDeBloqueoDelPortal('Generar o recuperar clave', ''), false);
+  push('«Cuenta inactiva» también',               avisoDeBloqueoDelPortal('Su cuenta está inactiva', ''), true);
+  push('«Usuario suspendido» también',            avisoDeBloqueoDelPortal('Usuario suspendido por el SRI', ''), true);
+  push('el tope de intentos también',             avisoDeBloqueoDelPortal('Superado el número de intentos permitidos', ''), true);
+  push('texto libre con la frase armada',         avisoDeBloqueoDelPortal('', 'La clave fue bloqueada por intentos fallidos'), true);
+
+  // ══ H · «inactividad» de la sesión no es una cuenta inactiva ════════════
+  sec('H · la inactividad de la sesión no es la de la cuenta');
+  P.innerHTML='<div id="kc-content-wrapper">'+
+              FORM('<div class="alert">Su sesión ha expirado por inactividad</div>')+
+              '</div>';
+  d=loQueDiceElFormularioDeAcceso();
+  push('el cartel se lee',                        /inactividad/i.test(d.aviso), true);
+  push('pero NO es un bloqueo de la cuenta',      avisoDeBloqueoDelPortal(d.aviso, d.texto), false);
+
+  // ══ I · la lectura vieja del error tampoco se come el enlace ════════════
+  sec('I · el lector de errores viejo queda alineado');
+  P.innerHTML='<div id="kc-content-wrapper">'+
+              FORM('<a href="opciones-clave.jsf">Generar o recuperar clave</a>')+
+              '</div>';
+  push('sin error visible no inventa uno',        _sriTextoError(), '');
+  P.innerHTML='<div id="kc-content-wrapper">'+
+              FORM('<div class="alert alert-error">Clave bloqueada</div>')+
+              '</div>';
+  push('con bloqueo real sí lo devuelve',         /Clave bloqueada/.test(_sriTextoError()), true);
+
   P.innerHTML='';
   const fallos=ok.filter(x=>!x).length;
   document.getElementById('out').textContent=

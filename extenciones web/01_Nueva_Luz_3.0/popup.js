@@ -41,7 +41,58 @@ document.addEventListener('DOMContentLoaded', () => {
     loadClientsFromCacheOrFetch();
     pintarVersionReal();
     pintarEstadoNube();
+    aplicarModoVentana();
 });
+
+// ⧉ Ventana propia / 📌 panel anclado: Chrome tope el popup anclado a la
+// barra en ~600px de alto y ahí no hay scroll posible — con una cartera
+// grande (muchos clientes, herramientas abiertas, avisos) el contenido se
+// corta sin forma de llegar al resto. Esta misma página, abierta como
+// ventana (?win=1) o como side panel nativo de Chrome (?panel=1), no tiene
+// ese techo y además es redimensionable a mano (arrastrando el borde).
+function aplicarModoVentana() {
+    const q = new URLSearchParams(location.search);
+    const enVentana = q.get('win') === '1';
+    const enPanel = q.get('panel') === '1';
+    document.body.classList.toggle('en-ventana', enVentana || enPanel);
+
+    const btnVentana = document.getElementById('btnVentana');
+    if (btnVentana) {
+        if (enVentana || enPanel) {
+            btnVentana.style.display = 'none';
+        } else {
+            btnVentana.addEventListener('click', () => {
+                try {
+                    chrome.windows.create({
+                        url: chrome.runtime.getURL('popup.html?win=1'),
+                        type: 'popup',
+                        width: 560,
+                        height: 880
+                    });
+                } catch (e) {}
+            });
+        }
+    }
+
+    // 📌 El side panel se abre desde la ventana del navegador, no desde
+    // dentro de sí mismo — por eso solo se wirea cuando estamos en el popup
+    // anclado de siempre. chrome.sidePanel.open() exige gesto del usuario:
+    // el click acá adentro cuenta, igual que un click en el ícono.
+    const btnPanel = document.getElementById('btnPanel');
+    if (btnPanel) {
+        if (enVentana || enPanel) {
+            btnPanel.style.display = 'none';
+        } else {
+            btnPanel.addEventListener('click', () => {
+                try {
+                    chrome.windows.getCurrent((win) => {
+                        try { chrome.sidePanel.open({ windowId: win.id }); } catch (e) {}
+                    });
+                } catch (e) {}
+            });
+        }
+    }
+}
 
 // El pie del popup traía "v3.2.0" escrito a mano en el HTML, congelado desde
 // hace tiempo — nunca se tocó aunque el manifest y el content script sí
@@ -703,6 +754,19 @@ document.getElementById('btnBenditaMenu')?.addEventListener('click', (e) => {
         // Con un lote vivo manda el semáforo; sin lote, la preferencia guardada.
         chk.checked = hayLote ? loop.estado === 'CORRIENDO' : !!res.auto_batch_enabled;
         pintarPanelModoAuto();
+    });
+
+    // 🖐️ Login manual: deja la clave puesta y NO clickea "Ingresar" solo —
+    // pedido después de ver cuentas con un "intento fallido" sin que nadie
+    // tocara nada (el clic automático de 03_ingreso_y_sesion.js puede estar
+    // disparando antes de que el formulario esté del todo listo). Apagado
+    // por defecto: no cambia el comportamiento de nadie que no lo prenda.
+    chrome.storage.local.get(['sc_login_manual_click'], (res) => {
+        const chk = document.getElementById('chkLoginManual');
+        if (chk) chk.checked = !!res.sc_login_manual_click;
+    });
+    document.getElementById('chkLoginManual')?.addEventListener('change', (e) => {
+        chrome.storage.local.set({ sc_login_manual_click: e.target.checked });
     });
 
     document.getElementById('chkAutoBatch')?.addEventListener('change', (e) => {
@@ -1486,6 +1550,16 @@ async function guardarClaveManual(ruc, clave) {
     return true;
 }
 
+// «Otros» es de verdad "otra frecuencia" — no cualquier motivo que no sea
+// mensual. `inactivo`, `credencial_mala`, `solo_plan` y `aun_no_empieza` NO
+// son una frecuencia distinta: son razones para no tocar a ese cliente por
+// ahora, y cada una ya tiene su propio aviso (la franja ⛔ de credencial
+// bloqueada, por ejemplo). Antes de esta lista, CUALQUIER motivo no-mensual
+// cabía en "Otros" salvo 'sin_frecuencia' — así aparecían ahí cuentas
+// inactivas, bloqueadas o de "solo firma electrónica" mezcladas con los
+// semestrales de verdad, sin forma de distinguirlas.
+const OTROS_MOTIVOS_FRECUENCIA = ['semestral', 'no_mensual', 'historial_semestral', 'rimpe_popular', 'rimpe_emprendedor'];
+
 /** Parte allRawClients en mensuales / otros / bajas según régimen y estado. */
 function separarPorRegimen() {
     allClients = allRawClients.filter(c => evaluarRegimenCliente(c).esMensual);
@@ -1496,7 +1570,7 @@ function separarPorRegimen() {
     otrosClients = allRawClients.filter(c => {
         if (c.isDeleted || c.is_deleted) return false;
         const ev = evaluarRegimenCliente(c);
-        return !ev.esMensual && ev.motivo !== 'sin_frecuencia';
+        return !ev.esMensual && OTROS_MOTIVOS_FRECUENCIA.includes(ev.motivo);
     });
     clientesBaja = allRawClients.filter(c => c.isDeleted || c.is_deleted);
 }
@@ -2720,21 +2794,55 @@ function periodoActualStr() {
 
 /** Declarados en el período a los que les falta el PDF. */
 function clientesSinComprobante(intentos = {}) {
-    const sufijo = '|' + periodoActualStr();
+    const per = periodoActualStr();
+    const sufijo = '|' + per;
     const pendientes = [];
     const agotados = [];
+    const vistos = new Set();
     let sinClave = 0;
+
+    const agregar = (ruc, cli) => {
+        if (!ruc || vistos.has(ruc)) return;
+        vistos.add(ruc);
+        const intentosPrevios = Number((intentos[ruc] || {}).intentos || 0);
+        if (intentosPrevios >= RECUP_MAX_INTENTOS) { agotados.push(ruc); return; }
+        if (!cli.password) sinClave += 1;
+        pendientes.push({ ruc, password: cli.password || '', name: cli.name, soloRecuperar: true });
+    };
+
+    // 1. La memoria local de ESTA extensión: declaró y el PDF no subió.
     Object.entries(declaracionesLocales || {}).forEach(([clave, valor]) => {
         if (!String(clave).endsWith(sufijo)) return;
         if (valor && valor.pdfSubido) return;
         const ruc = String(clave).split('|')[0];
         const cli = (allRawClients || []).find((c) => String(c.ruc) === ruc);
         if (!cli) return;
-        const intentosPrevios = Number((intentos[ruc] || {}).intentos || 0);
-        if (intentosPrevios >= RECUP_MAX_INTENTOS) { agotados.push(ruc); return; }
-        if (!cli.password) sinClave += 1;
-        pendientes.push({ ruc, password: cli.password || '', name: cli.name, soloRecuperar: true });
+        agregar(ruc, cli);
     });
+
+    // 2. El historial real de la web (declaration_history en Supabase, ya
+    //    sincronizado en sc_clients_cache). Cubre lo declarado desde otro
+    //    navegador o antes de que esta memoria local existiera — que es
+    //    justo por lo que el botón podía no "ver" un cliente real.
+    //    `por_pagar` queda afuera a propósito: ahí no se envió nada todavía,
+    //    no hay comprobante que recuperar (usar el lanzador 💰, no éste).
+    const ESTADOS_DECLARADO = ['completado', 'completada', 'enviada', 'pagada', 'realizada'];
+    (allRawClients || []).forEach((cli) => {
+        if (!cli || !cli.ruc || vistos.has(cli.ruc)) return;
+        const decs = Array.isArray(cli.declaration_history) ? cli.declaration_history
+                   : Array.isArray(cli.declarations) ? cli.declarations : [];
+        const match = decs.find((d) => {
+            if (!d) return false;
+            const pRaw = String(d.period || '').toUpperCase().trim();
+            const pClean = pRaw.split(':')[0].trim();
+            return pClean === per || pRaw.includes(per);
+        });
+        if (!match) return;
+        if (match.proof_file || match.pdfUrl || match.proofFile || match.pdf_url) return;
+        if (!ESTADOS_DECLARADO.includes(String(match.status || '').toLowerCase())) return;
+        agregar(cli.ruc, cli);
+    });
+
     pendientes.sort((a, b) => getNinthDigit(a.ruc) - getNinthDigit(b.ruc));
     return { lista: pendientes, agotados, sinClave };
 }

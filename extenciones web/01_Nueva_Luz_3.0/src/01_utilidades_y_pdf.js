@@ -208,16 +208,27 @@ function instalarEstilosSC() {
       --sc-suave:#94a3b8;
       --sc-tenue:#64748b;
       --sc-ok:#4ade80;
-      --sc-activo:#7dd3fc;
+      /* Acento de marca — "Obsidian & Liquid Gold" (10-sep-2026 en el HUD,
+         extendido acá el 07-dic-2026 para que el riel, los popovers y los
+         anillos de foco compartan el mismo lenguaje en vez de quedarse en el
+         celeste viejo). Los colores semánticos (ok/alerta/mal) no cambian. */
+      --sc-activo:#C9A96E;
+      --sc-vivo:#4edea3;
       --sc-alerta:#ffb95f;
       --sc-mal:#f87171;
       --sc-radio:14px;
       --sc-radio-btn:10px;
       --sc-sombra:0 10px 30px rgba(0,0,0,.5);
       --sc-fuente:'Manrope','Inter',system-ui,sans-serif;
+      --sc-z-hud:10000;
+      --sc-z-riel:11000;
+      --sc-z-toast:12000;
+      --sc-z-modal:13000;
+      --sc-z-critico:14000;
     }
     .sc-panel{
       background:var(--sc-fondo); border:1px solid var(--sc-borde);
+      border-top-color:rgba(201,169,110,.45);
       border-radius:var(--sc-radio); box-shadow:var(--sc-sombra);
       color:var(--sc-txt); font-family:var(--sc-fuente);
       backdrop-filter:blur(14px);
@@ -613,9 +624,13 @@ const SriCredentialVault = {
     };
     // 🪪 Sello de identidad. El SRI acaba de aceptar la clave de ESTE ruc: la
     // sesion es suya, diga lo que diga la cabecera cacheada de otra app JSF.
+    const resDia = await SafeStorage.get(['sc_login_intentos_dia']);
+    const intentosDia = { ...(resDia.sc_login_intentos_dia || {}) };
+    delete intentosDia[ruc];
     await SafeStorage.set({
       sri_tried_credentials: tried,
       flagged_errors: flagged,
+      sc_login_intentos_dia: intentosDia,
       sc_sesion_confirmada: { ruc, ts: Date.now() }
     });
     log.info(`✅ [VAULT] Acceso exitoso registrado para ${ruc}. Bóveda actualizada.`);
@@ -1486,7 +1501,7 @@ function renderEmergencyStopBar() {
       if (!bar) {
         bar = document.createElement('div');
         bar.id = 'sri-emergency-stop-bar';
-        bar.style.cssText = 'position: fixed; top: 12px; right: 20px; z-index: 2147483647; display: flex; align-items: center; gap: 8px; background: rgba(185, 28, 28, 0.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(248, 113, 113, 0.7); border-radius: 30px; padding: 6px 14px; box-shadow: 0 8px 25px rgba(220, 38, 38, 0.5); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: white; cursor: pointer; user-select: none; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);';
+        bar.style.cssText = 'position: fixed; top: 12px; right: 20px; z-index: var(--sc-z-hud, 10000); display: flex; align-items: center; gap: 8px; background: rgba(185, 28, 28, 0.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(248, 113, 113, 0.7); border-radius: 30px; padding: 6px 14px; box-shadow: 0 8px 25px rgba(220, 38, 38, 0.5); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: white; cursor: pointer; user-select: none; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);';
         bar.innerHTML = `
           <span style="font-size: 13px;">🛑</span>
           <span style="font-weight: 900; font-size: 11px; letter-spacing: 0.05em;">DETENER BUCLE</span>
@@ -3039,6 +3054,22 @@ const SUPABASE_URL = SC_SUPABASE_URL;
           }
         });
       }
+
+      // 📲 Encolar notificación WhatsApp en estado 'pendiente' para aprobación 1-clic en la web
+      if (pdfUrl && customStatus !== 'por_pagar') {
+        try {
+          await encolarNotificacionWhatsAppPendiente({
+            ruc,
+            clientName,
+            periodo: canonicalPeriod,
+            pdfUrl,
+            supabaseUrl: SUPABASE_URL,
+            supabaseKey: SUPABASE_KEY
+          });
+        } catch (qErr) {
+          log.debug('📲 [WA QUEUE] No se pudo encolar aviso pendiente: ' + (qErr && qErr.message));
+        }
+      }
     } catch (cacheErr) {
       log.warn("⚠️ Local cache sync error:", cacheErr);
     }
@@ -3055,6 +3086,80 @@ const SUPABASE_URL = SC_SUPABASE_URL;
     } catch (e) { /* sin window */ }
     clearCapturedPdf('post_sync_complete');
   }
+}
+
+async function encolarNotificacionWhatsAppPendiente({ ruc, clientName, periodo, pdfUrl, supabaseUrl, supabaseKey }) {
+  if (!ruc || !periodo || !pdfUrl || !supabaseUrl || !supabaseKey) return;
+  const headers = {
+    apikey: supabaseKey,
+    Authorization: 'Bearer ' + await scBearer(supabaseKey),
+    'Content-Type': 'application/json'
+  };
+  // Evitar duplicados si ya se encoló o envió este período por WhatsApp
+  const chkRes = await fetch(
+    `${supabaseUrl}/rest/v1/notifications?ruc=eq.${encodeURIComponent(ruc)}&canal=eq.whatsapp&tipo=eq.declaracion&periodo=eq.${encodeURIComponent(periodo)}&select=id&limit=1`,
+    { headers }
+  );
+  if (chkRes.ok) {
+    const existentes = await chkRes.json();
+    if (Array.isArray(existentes) && existentes.length > 0) return;
+  }
+
+  let telefono = '';
+  let nombreReal = clientName || 'estimado/a cliente';
+  const cliRes = await fetch(
+    `${supabaseUrl}/rest/v1/clients?ruc=eq.${encodeURIComponent(ruc)}&select=name,phones&limit=1`,
+    { headers }
+  );
+  if (cliRes.ok) {
+    const rows = await cliRes.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (row) {
+      if (row.name) nombreReal = row.name;
+      const lista = Array.isArray(row.phones) ? row.phones : [];
+      const primero = lista.find((p) => String(p || '').replace(/\D/g, '').length >= 9);
+      if (primero) {
+        const d = String(primero).replace(/\D/g, '');
+        telefono = d.startsWith('0') && d.length === 10 ? '593' + d.slice(1) : d;
+      }
+    }
+  }
+  if (!telefono) return;
+
+  // Leer preferencia desde el menú WhatsApp de la web (autoenviar o esperar aprobación 1-clic)
+  let estadoInicial = 'por_aprobar';
+  try {
+    const cfgRes = await fetch(
+      `${supabaseUrl}/rest/v1/files?id=eq.whatsapp_bot_config&select=content&limit=1`,
+      { headers }
+    );
+    if (cfgRes.ok) {
+      const cfgRows = await cfgRes.json();
+      const rawCfg = Array.isArray(cfgRows) && cfgRows[0] ? cfgRows[0].content : null;
+      const cfg = typeof rawCfg === 'string' ? JSON.parse(rawCfg) : rawCfg;
+      if (cfg && cfg.autoEnviarDesdeExtension === true) {
+        estadoInicial = 'pendiente';
+      }
+    }
+  } catch (e) { /* sin config previa: queda en por_aprobar para seguridad */ }
+
+  const cuerpo = `Estimado/a ${nombreReal}:\n\nLe informamos que su declaración de IVA correspondiente a ${periodo} fue presentada correctamente ante el SRI.\n\nAdjuntamos su comprobante oficial en PDF.\n\nSaludos cordiales,\nSoluciones Contables Pro`;
+  await fetch(`${supabaseUrl}/rest/v1/notifications`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ruc,
+      cliente_nombre: nombreReal,
+      canal: 'whatsapp',
+      tipo: 'declaracion',
+      destinatario: telefono,
+      asunto: `Declaración de IVA ${periodo}`,
+      cuerpo,
+      periodo,
+      estado: estadoInicial,
+      metadata: { pdfUrl, source: 'extension_auto_queue' }
+    })
+  });
 }
 
 /**
@@ -3662,10 +3767,21 @@ async function _sriEsperar(condicion, timeoutMs = 12000, pasoMs = 250) {
 
 function _sriTextoError() {
     // El portal a veces pone el bloqueo fuera de #input-error.
+    //
+    // El texto de la zona NO se devuelve por matchear una palabra suelta: el
+    // contenedor del login trae SIEMPRE el enlace «Generar o recuperar clave»
+    // (captura 02 de la Biblia), así que leerlo entero y llamarlo «error» es
+    // el bot creyéndose el texto fijo del portal. El 03-dic-2026 eso marcó
+    // como bloqueados a todos los contribuyentes. Se sacan los enlaces y se
+    // pregunta con `avisoDeBloqueoDelPortal()`.
     try {
         const zona = document.querySelector('#kc-content-wrapper, #kc-form, .kc-form, #kc-content');
-        const txtZona = zona ? String(zona.innerText || '') : '';
-        if (/bloquead|recuperar clave|superado el n[uú]mero de intentos/i.test(txtZona)) return txtZona.slice(0, 300);
+        if (zona) {
+            const limpio = zona.cloneNode(true);
+            limpio.querySelectorAll('a, button, [role="link"]').forEach((n) => n.remove());
+            const txtZona = String(limpio.innerText || limpio.textContent || '');
+            if (avisoDeBloqueoDelPortal('', txtZona)) return txtZona.slice(0, 300);
+        }
     } catch (e) {}
     for (const s of SRI_LOGIN.error) {
         const el = document.querySelector(s);
@@ -3737,20 +3853,23 @@ async function loginSRI(ruc, password, opciones = {}) {
             try { await SriLoginAuditoria.registrar('omitido', { ruc, motivo: (chk && chk.reason) || 'Credencial bloqueada por seguridad', origen: opciones.manual === true ? 'manual' : 'lote', sesionAbierta: false }); } catch (e) {}
 return { ok: false, motivo: 'vault', mensaje: (chk && chk.reason) || 'Credencial bloqueada por seguridad' };
         }
-        // 🔢 Tope diario propio (el SRI bloquea a los 5): máximo 3 intentos por día.
-        const stDia = await SafeStorage.get(['sc_login_intentos_dia']);
-        const hoy = new Date().toISOString().slice(0, 10);
-        const registro = stDia.sc_login_intentos_dia || {};
-        const actual = registro[ruc] && registro[ruc].fecha === hoy ? registro[ruc] : { fecha: hoy, veces: 0 };
-        if (actual.veces >= 3) {
-            log.warn('🔢 [LOGIN SRI] tope diario de 3 intentos alcanzado para ' + ruc + '. No se intenta más hoy.');
-            try { await SriCredentialVault.recordLocked(ruc, 'Tope diario de intentos de la extensión (3)'); } catch (e) {}
-            try { await SriLoginAuditoria.registrar('bloqueo', { ruc, motivo: 'Tope diario de 3 intentos de la extensión', origen: opciones.manual === true ? 'manual' : 'lote', sesionAbierta: false }); } catch (e) {}
-return { ok: false, motivo: 'tope_diario', mensaje: 'Se alcanzaron 3 intentos hoy; esperar 24 h o recuperar la clave.' };
+        // 🔢 Tope diario propio (el SRI bloquea a los 5): máximo 3 intentos por día
+        // en corridas automáticas. Si es entrada manual supervisada, no se bloquea.
+        if (opciones.manual !== true) {
+            const stDia = await SafeStorage.get(['sc_login_intentos_dia']);
+            const hoy = new Date().toISOString().slice(0, 10);
+            const registro = stDia.sc_login_intentos_dia || {};
+            const actual = registro[ruc] && registro[ruc].fecha === hoy ? registro[ruc] : { fecha: hoy, veces: 0 };
+            if (actual.veces >= 3) {
+                log.warn('🔢 [LOGIN SRI] tope diario de 3 intentos alcanzado para ' + ruc + '. No se intenta más hoy.');
+                try { await SriCredentialVault.recordLocked(ruc, 'Tope diario de intentos de la extensión (3)'); } catch (e) {}
+                try { await SriLoginAuditoria.registrar('bloqueo', { ruc, motivo: 'Tope diario de 3 intentos de la extensión', origen: 'lote', sesionAbierta: false }); } catch (e) {}
+                return { ok: false, motivo: 'tope_diario', mensaje: 'Se alcanzaron 3 intentos hoy; esperar 24 h o recuperar la clave.' };
+            }
+            actual.veces += 1;
+            registro[ruc] = actual;
+            await SafeStorage.set({ sc_login_intentos_dia: registro });
         }
-        actual.veces += 1;
-        registro[ruc] = actual;
-        await SafeStorage.set({ sc_login_intentos_dia: registro });
     } catch (e) { /* la bóveda no debe romper el login */ }
 
     if (_sriYaAdentro()) {
@@ -3789,6 +3908,21 @@ return { ok: false, motivo: 'tope_diario', mensaje: 'Se alcanzaron 3 intentos ho
         escribirCampo(u, ruc);
         escribirCampo(c, password);
         await sleep(250);
+
+        // 🖐️ Login manual: mismo gate que el autofill de 03_ingreso_y_sesion.js
+        // (ahí sólo cubre el `setInterval` de la carga de página). Esta función
+        // es el ÚNICO punto por el que pasan las otras dos rutas de auto-click
+        // — "declarar este cliente" desde la web (SRI_AUTOFILL_DATA) y el WAKE
+        // de `chrome.storage.onChanged` con la pestaña ya abierta — así que el
+        // gate va acá, no duplicado en cada ruta que llama a loginSRI().
+        let modoLoginManual = false;
+        try { modoLoginManual = (await SafeStorage.get(['sc_login_manual_click'])).sc_login_manual_click === true; } catch (e) {}
+        if (modoLoginManual) {
+            log.info('🖐️ [LOGIN SRI] Modo manual activo: credenciales listas, esperando tu clic en "Ingresar".');
+            avisar('🖐️ Credenciales listas', 'Revisá y hacé clic en "Ingresar" cuando quieras.', 7000);
+            return { ok: false, motivo: 'manual_pendiente' };
+        }
+
         log.debug('🔑 [LOGIN SRI] intento ' + intento + ': enviando ' + ruc);
         try {
             if (b) { if (typeof clickElement === 'function') clickElement(b, 'Login SRI'); else b.click(); }
@@ -4242,6 +4376,13 @@ function loQueDiceElFormularioDeAcceso() {
   limpio.querySelectorAll('[id^="sri-"], [id^="slh-"], [class*="sri-assistant"], [class*="ghost-"]')
         .forEach((n) => n.remove());
 
+  // Y los enlaces tampoco son mensajes del portal. El login del SRI tiene
+  // siempre, debajo del botón «Ingresar», el enlace «Generar o recuperar
+  // clave» (captura 02 de la Biblia): leerlo como si fuera un aviso fue lo que
+  // el 03-dic-2026 marcó a TODOS los contribuyentes como bloqueados. Un
+  // enlace es navegación; el rechazo lo dice el cartel, no el enlace.
+  limpio.querySelectorAll('a, [role="link"]').forEach((n) => n.remove());
+
   // `.alert` a secas agarra cualquier caja informativa de una página hecha con
   // Bootstrap, y Keycloak está hecho con Bootstrap. Se exige que esté a la
   // vista: un cartel oculto es un cartel que el portal decidió no mostrar.
@@ -4251,6 +4392,52 @@ function loQueDiceElFormularioDeAcceso() {
     ? (cartel.innerText || cartel.textContent || '').trim() : '';
 
   return { aviso, texto: limpio.innerText || limpio.textContent || '' };
+}
+
+/**
+ * ¿La pantalla de acceso dice que la CUENTA está bloqueada, suspendida o
+ * inactiva? Devuelve `true` sólo con evidencia de que habló el SRI.
+ *
+ * **Por qué no alcanza con una palabra suelta.** El contenedor del login trae
+ * siempre, debajo de «Ingresar», el enlace «Generar o recuperar clave»
+ * (captura 02 de la Biblia). La versión anterior aplicaba
+ * `/(bloquead|suspendid|inactiv)/` y `/recuperar\s+clave/i` al contenedor
+ * ENTERO, así que ese texto fijo del portal contaba como si el SRI hubiera
+ * avisado un bloqueo: el 03-dic-2026 eso dejó marcados como bloqueados a
+ * todos los contribuyentes del lote — `cuenta_bloqueada` en la bóveda,
+ * `sriCredencial.estado='bloqueada'` en la web — y el lote se saltó entero sin
+ * intentar un solo login.
+ *
+ * Dos caminos, con exigencias distintas:
+ *   · `aviso` — el cartel de error del formulario. Ahí el SRI SÍ habla, así
+ *     que las palabras sueltas valen (mismo criterio de siempre). «inactiva»
+ *     se pide pegada a un sujeto para no confundir «sesión expirada por
+ *     inactividad», que no habla de la cuenta.
+ *   · `texto` — el contenedor entero, que ya viene sin enlaces de
+ *     `loQueDiceElFormularioDeAcceso()`. Acá se exige la frase armada: un
+ *     sujeto (clave / cuenta / usuario / RUC / contribuyente / acceso) junto
+ *     a «bloquead», «suspendid» o «inactiv». El enlace de recuperar clave no
+ *     entra por ninguno de los dos caminos.
+ *
+ * @param {string} aviso  cartel visible del portal ('' si no hay)
+ * @param {string} texto  texto del contenedor del login, sin enlaces
+ * @returns {boolean}
+ */
+function avisoDeBloqueoDelPortal(aviso, texto) {
+  const cartel = String(aviso || '');
+  if (cartel) {
+    // «Clave bloqueada, acceda a recuperar clave» entra por acá. No se busca
+    // «recuperar clave» a secas: el login tiene ese texto SIEMPRE, y buscarlo
+    // fue justo lo que marcó a todos como bloqueados.
+    if (/(bloquead|suspendid|inhabilitad)/i.test(cartel)) return true;
+    if (/(n[uú]mero m[aá]ximo|superado el n[uú]mero) de intentos/i.test(cartel)) return true;
+    if (/(cuenta|usuario|ruc|contribuyente|acceso|clave)[^.\n]{0,30}\binactiv[oa]s?\b/i.test(cartel)) return true;
+  }
+
+  const libre = String(texto || '');
+  if (!libre) return false;
+  if (/(n[uú]mero m[aá]ximo|superado el n[uú]mero) de intentos/i.test(libre)) return true;
+  return /(clave|cuenta|usuario|ruc|contribuyente|acceso)[^.\n]{0,30}\b(bloquead[oa]s?|suspendid[oa]s?|inactiv[oa]s?|inhabilitad[oa]s?)\b/i.test(libre);
 }
 
 /** Escribe en un input avisando al framework que lo maneja. */
@@ -4417,7 +4604,7 @@ async function renderAnticipationWidget(items) {
       const conector = document.createElement('div');
       conector.id = 'sri-anticipacion-conector';
       conector.style.cssText =
-        'position: fixed; top: 58px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 9px solid rgba(5, 20, 36, 0.96); z-index: 999999; pointer-events: none;';
+        'position: fixed; top: 58px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 9px solid rgba(5, 20, 36, 0.96); z-index: var(--sc-z-riel, 11000); pointer-events: none;';
       document.body.appendChild(conector);
     }
 
@@ -4428,7 +4615,10 @@ async function renderAnticipationWidget(items) {
     // no como un panel aparte en la esquina — era lo que hacía que el login
     // mostrara dos interfaces separadas haciendo casi lo mismo.
     sidebar.style.cssText =
-      "position: fixed; top: 70px; left: 50%; transform: translateX(-50%); width: 440px; max-height: calc(100vh - 100px); z-index: 999999; background: rgba(5, 20, 36, 0.96); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid rgba(255, 255, 255, 0.1); border-top: 1px solid rgba(255, 255, 255, 0.2); border-radius: 24px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 20px rgba(78, 222, 163, 0.1); font-family: 'Manrope', 'Inter', system-ui, sans-serif; color: #d5e4fa; display: flex; flex-direction: column; transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); overflow: hidden;";
+      // El borde superior era blanco liso; el resto de la suite (HUD, panel,
+      // toast, popovers) ya tiñe ese filo de oro — se unifica acá también
+      // (07-dic-2026) para que el login no sea la única superficie suelta.
+      "position: fixed; top: 70px; left: 50%; transform: translateX(-50%); width: 440px; max-height: calc(100vh - 100px); z-index: var(--sc-z-riel, 11000); background: rgba(5, 20, 36, 0.96); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid rgba(255, 255, 255, 0.1); border-top: 1px solid rgba(201, 169, 110, 0.5); border-radius: 24px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 20px rgba(78, 222, 163, 0.1); font-family: 'Manrope', 'Inter', system-ui, sans-serif; color: #d5e4fa; display: flex; flex-direction: column; transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); overflow: hidden;";
 
     sidebar.innerHTML = `
             <div style="display: flex; justify-content: center; align-items: center; height: 100%; width: 100%; flex-direction: column; gap: 16px;">

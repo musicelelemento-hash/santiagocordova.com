@@ -177,11 +177,14 @@ const SriExperiencia = {
         display:flex; align-items:center; gap:7px; min-width:0; max-width:250px;
         padding-left:2px;
       }
+      /* Teñido el 07-dic-2026 a la paleta "vivo" del HUD (#4edea3, el mismo
+         verde del punto que late y del anillo de ▶): antes era celeste
+         suelto, la única pieza del HUD que no hablaba el mismo idioma. */
       #sc-avatar{
         width:26px;height:26px;flex:0 0 26px;border-radius:50%;
         display:grid;place-items:center;font-size:10px;font-weight:900;
-        background:rgba(125,211,252,.14);border:1px solid rgba(125,211,252,.4);
-        color:#7dd3fc;font-family:var(--sc-fuente,system-ui);letter-spacing:-.02em;
+        background:rgba(78,222,163,.14);border:1px solid rgba(78,222,163,.4);
+        color:var(--sc-vivo,#4edea3);font-family:var(--sc-fuente,system-ui);letter-spacing:-.02em;
       }
       #sc-hud-txt{display:flex;flex-direction:column;line-height:1.2;min-width:0}
       #sc-nombre{
@@ -192,7 +195,7 @@ const SriExperiencia = {
         font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--sc-suave,#94a3b8);
         white-space:nowrap;letter-spacing:.02em;
       }
-      #sc-crono b{color:#7dd3fc;font-weight:800}
+      #sc-crono b{color:var(--sc-vivo,#4edea3);font-weight:800}
       #sc-dormido{
         display:none;font-size:9.5px;font-weight:900;letter-spacing:.04em;
         padding:2px 7px;border-radius:999px;white-space:nowrap;
@@ -223,7 +226,7 @@ const SriExperiencia = {
         display:flex;align-items:center;gap:8px;padding:6px 5px;
         border-radius:9px;cursor:pointer;border:1px solid transparent;
       }
-      .sc-fila-cli:hover{background:rgba(125,211,252,.09);border-color:rgba(125,211,252,.25)}
+      .sc-fila-cli:hover{background:rgba(201,169,110,.09);border-color:rgba(201,169,110,.3)}
       .sc-fila-cli .sc-nom{flex:1;min-width:0;font-size:11.5px;font-weight:700;
         overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .sc-fila-cli .sc-sub{font-size:10px;color:var(--sc-tenue,#64748b);font-family:monospace}
@@ -231,14 +234,14 @@ const SriExperiencia = {
       .sc-barra-t{
         height:5px;border-radius:5px;overflow:hidden;background:rgba(148,163,184,.18);
       }
-      .sc-barra-t>i{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#7dd3fc);transition:width .6s cubic-bezier(.22,1,.36,1)}
+      .sc-barra-t>i{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#4edea3,#C9A96E);transition:width .6s cubic-bezier(.22,1,.36,1)}
       .sc-buscador{
         width:100%;box-sizing:border-box;margin-bottom:7px;
         background:rgba(255,255,255,.05);border:1px solid var(--sc-borde,rgba(255,255,255,.14));
         border-radius:10px;padding:8px 10px;color:var(--sc-txt,#d5e4fa);
         font-family:var(--sc-fuente,system-ui);font-size:12px;outline:none;
       }
-      .sc-buscador:focus{border-color:var(--sc-activo,#7dd3fc)}
+      .sc-buscador:focus{border-color:var(--sc-activo,#C9A96E)}
       @media (prefers-reduced-motion: reduce){
         .sc-pop, .sc-barra-t>i{animation:none !important;transition:none !important}
       }
@@ -265,7 +268,9 @@ const SriExperiencia = {
         const btn = document.getElementById('sc-modo');
         if (btn) {
             const limpio = this._modo === 'limpio';
-            btn.textContent = limpio ? '👁' : '👁‍🗨';
+            // El ícono es el mismo ojo siempre: lo que cambia es el color
+            // (verde = modo limpio activo), no la forma. Antes se pisaba el
+            // innerHTML con un emoji en cada toggle y se perdía el SVG.
             btn.classList.toggle('sc-limpio', limpio);
             btn.setAttribute('aria-pressed', limpio ? 'true' : 'false');
             btn.title = limpio
@@ -328,9 +333,10 @@ const SriExperiencia = {
         const detalle = hud.querySelector('#slh-detalle');
         const bloqueEstado = detalle ? detalle.closest('div') : null;
 
-        const bModo = this._boton('sc-modo', '👁‍🗨', 'Modo de vista (Alt+Shift+M)', () => this.alternarModo());
-        const bResumen = this._boton('sc-resumen', '📋', 'Resumen de la última corrida (Alt+Shift+T)', () => this.abrirResumen());
-        const bClientes = this._boton('sc-clientes', '🧑', 'Buscar un cliente y entrar con uno solo', () => this.abrirClientes());
+        const icono = (clave) => (typeof SC_ICONOS !== 'undefined' && SC_ICONOS[clave]) || '';
+        const bModo = this._boton('sc-modo', icono('ojo'), 'Modo de vista (Alt+Shift+M)', () => this.alternarModo());
+        const bResumen = this._boton('sc-resumen', icono('resumen'), 'Resumen de la última corrida (Alt+Shift+T)', () => this.abrirResumen());
+        const bClientes = this._boton('sc-clientes', icono('persona'), 'Buscar un cliente y entrar con uno solo', () => this.abrirClientes());
 
         if (bloqueEstado && bloqueEstado.parentElement === hud) {
             bloqueEstado.insertAdjacentElement('afterend', caja);
@@ -350,11 +356,18 @@ const SriExperiencia = {
         this.pintar();
     },
 
-    _boton(id, texto, titulo, alClic) {
+    /**
+     * Mismo botón circular que el resto del HUD: al vivir dentro de
+     * `#sri-loop-hud`, la hoja de estilos de 07 ya lo redondea y lo
+     * dimensiona por selector (`#sri-loop-hud button{...!important}`) — acá
+     * sólo se fija el color de reposo y, si hay ícono SVG, se usa en vez de
+     * texto plano (07-dic-2026: antes esto quedaba en emoji suelto).
+     */
+    _boton(id, iconoSvg, titulo, alClic) {
         const b = document.createElement('button');
         b.id = id;
         b.type = 'button';
-        b.textContent = texto;
+        b.innerHTML = iconoSvg || '';
         b.title = titulo;
         b.setAttribute('aria-label', titulo);
         b.style.cssText = 'position:relative;border:none;border-radius:10px;padding:8px 10px;'
@@ -765,8 +778,29 @@ const SriExperiencia = {
         try { cache = (await SafeStorage.get(['sc_clients_cache'])).sc_clients_cache || []; } catch (e) { cache = []; }
         cache = cache.filter((c) => c && c.ruc && !(c.isDeleted || c.is_deleted));
 
+        // 💰 Los que el cierre mágico dejó con borrador guardado y saldo a
+        // pagar: nunca se envían solos (§4 de AGENTS.md), así que quedan
+        // esperando que alguien los revise y mande a mano. Antes había que
+        // acordarse del RUC y buscarlo; ahora aparecen arriba del buscador,
+        // con un clic directo a la misma corrida de uno solo — al llegar al
+        // resumen el cierre mágico se va a frenar otra vez por el mismo
+        // saldo, dejando el formulario lleno y listo para revisar y enviar.
+        let porPagar = {};
+        try { porPagar = (await SafeStorage.get(['sc_declaraciones_por_pagar_aviso'])).sc_declaraciones_por_pagar_aviso || {}; } catch (e) {}
+        const pendientesPago = Object.values(porPagar).filter((a) => a && a.ruc && !a.revisado);
+
         const esc = (t) => (typeof escapeHtml === 'function' ? escapeHtml(String(t || '')) : String(t || ''));
-        const filas = cache.map((c) => `
+        const filasPago = pendientesPago.map((a) => `
+            <div class="sc-fila-cli" data-ruc="${esc(a.ruc)}" data-periodo="${esc(a.period || '')}" role="button" tabindex="0"
+                 title="Entrar al SRI con ${esc(a.name || a.ruc)} y volver a dejar el formulario de ${esc(a.period || '')} listo para revisar">
+              <span class="sc-nom">${esc(a.name || a.ruc)}</span>
+              <span class="sc-sub">${esc(a.period || '')} · $${Number(a.totalPagar || 0).toFixed(2)}</span>
+              <span class="sc-min" style="color:#ffb95f">💰 revisar</span>
+              <button class="sc-btn sc-btn--sm sc-btn--fantasma" data-descartar="${esc(a.ruc)}" title="Ya lo revisé a mano: sacarlo de esta lista">✓</button>
+            </div>`).join('');
+
+        const cache_ = cache;
+        const filas = cache_.map((c) => `
             <div class="sc-fila-cli" data-ruc="${esc(c.ruc)}" role="button" tabindex="0"
                  title="Entrar al SRI con ${esc(c.name || c.ruc)} y declararlo">
               <span class="sc-nom">${esc(c.name || 'Cliente sin nombre')}</span>
@@ -782,6 +816,11 @@ const SriExperiencia = {
             </div>
             <button class="sc-btn sc-btn--sm sc-btn--fantasma" data-cerrar>Cerrar ✕</button>
           </div>
+          ${pendientesPago.length ? `
+          <div style="padding:6px 2px 2px">
+            <b style="font-size:10px;letter-spacing:.05em;color:var(--sc-alerta,#ffb95f)">💰 CON SALDO A PAGAR · ${pendientesPago.length}</b>
+            <div id="sc-lista-pago" style="max-height:140px;overflow:auto;margin-top:4px">${filasPago}</div>
+          </div>` : ''}
           <input id="sc-buscar-cli" class="sc-buscador" type="search" placeholder="Buscar por nombre o RUC…" autocomplete="off">
           <div id="sc-lista-cli" style="max-height:260px;overflow:auto">${filas}</div>
         `);
@@ -811,6 +850,44 @@ const SriExperiencia = {
                 if (fila) this._arrancarCliente(fila.getAttribute('data-ruc'));
             });
         }
+
+        const listaPago = this._pop.querySelector('#sc-lista-pago');
+        if (listaPago) {
+            listaPago.addEventListener('click', (ev) => {
+                const descartar = ev.target.closest('[data-descartar]');
+                if (descartar) {
+                    ev.stopPropagation();
+                    this._descartarPorPagar(descartar.getAttribute('data-descartar'));
+                    return;
+                }
+                const fila = ev.target.closest('.sc-fila-cli');
+                if (!fila) return;
+                this._arrancarCliente(fila.getAttribute('data-ruc'), this._periodoDesdeString(fila.getAttribute('data-periodo')));
+            });
+        }
+    },
+
+    /** "2026-08" → {year:2026, monthIndex:7}. null si no matchea. */
+    _periodoDesdeString(s) {
+        const m = /^(\d{4})-(\d{2})$/.exec(String(s || ''));
+        if (!m) return null;
+        return { year: Number(m[1]), monthIndex: Number(m[2]) - 1 };
+    },
+
+    /** Saca un RUC de la lista de "con saldo a pagar" — ya lo revisó a mano. */
+    async _descartarPorPagar(ruc) {
+        ruc = String(ruc || '').trim();
+        if (!ruc) return;
+        try {
+            const res = await SafeStorage.get(['sc_declaraciones_por_pagar_aviso']);
+            const avisos = res.sc_declaraciones_por_pagar_aviso || {};
+            if (avisos[ruc]) {
+                avisos[ruc] = { ...avisos[ruc], revisado: true };
+                await SafeStorage.set({ sc_declaraciones_por_pagar_aviso: avisos });
+            }
+        } catch (e) {}
+        const fila = this._pop && this._pop.querySelector(`[data-descartar="${ruc}"]`);
+        if (fila) fila.closest('.sc-fila-cli')?.remove();
     },
 
     /**
@@ -818,7 +895,7 @@ const SriExperiencia = {
      * Se escribe exactamente lo que el content script espera al llegar al
      * login: pending_sri_autofill + pendingAction + el semáforo en DETENIDO.
      */
-    async _arrancarCliente(ruc) {
+    async _arrancarCliente(ruc, periodoForzado) {
         ruc = String(ruc || '').trim();
         if (!ruc) return;
         let cache = [];
@@ -827,8 +904,13 @@ const SriExperiencia = {
         if (!c) { this._aviso('⚠️ No encontré ese cliente', 'Sincronizá la cartera y volvé a intentar.', 5000); return; }
         if (!c.password) { this._aviso('🔑 Sin clave SRI', `${c.name || ruc} no tiene clave cargada. Cargala en el popup (menú ⋯).`, 6000); return; }
 
-        let periodo = null;
-        try { periodo = (typeof SriLoop !== 'undefined' && SriLoop.resolverPeriodoObjetivo) ? await SriLoop.resolverPeriodoObjetivo() : null; } catch (e) {}
+        // periodoForzado: para volver a un período puntual (ej. uno con
+        // saldo a pagar pendiente de revisión) en vez del período objetivo
+        // de siempre, que es el mes calendario anterior.
+        let periodo = periodoForzado || null;
+        if (!periodo) {
+            try { periodo = (typeof SriLoop !== 'undefined' && SriLoop.resolverPeriodoObjetivo) ? await SriLoop.resolverPeriodoObjetivo() : null; } catch (e) {}
+        }
         if (!periodo) {
             const hoy = new Date();
             periodo = { year: hoy.getFullYear(), monthIndex: (hoy.getMonth() + 11) % 12 };
