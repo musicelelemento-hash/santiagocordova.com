@@ -189,6 +189,34 @@ function sleep(ms) {
 }
 
 /**
+ * Si no hay internet, el portal no carga y TODO parece «el cliente falló».
+ * Antes de tocar nada, se espera a que vuelva la conexión (hasta `msMax`).
+ * Devuelve true si hay conexión, false si se agotó la espera.
+ */
+async function esperarConexionSRI(msMax = 90000) {
+  if (navigator.onLine !== false) return true;
+  try { log.warn('📶 [RED] Sin conexión a internet. Esperando a que vuelva antes de seguir con el cliente...'); } catch (e) { /* sin log */ }
+  if (typeof window !== 'undefined' && window.sriAssistant?.showEliteToast) {
+    try {
+      window.sriAssistant.showEliteToast({
+        title: '📶 Sin internet',
+        msg: 'El lote quedó en espera hasta que vuelva la conexión. No se marca ningún cliente.',
+        duration: 8000
+      });
+    } catch (e) { /* opcional */ }
+  }
+  const inicio = Date.now();
+  while (Date.now() - inicio < msMax) {
+    await sleep(3000);
+    if (navigator.onLine !== false) {
+      try { log.info('📶 [RED] Conexión restablecida. Se retoma el cliente pendiente.'); } catch (e) { /* sin log */ }
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Inyecta las variables y clases base de la interfaz. Idempotente.
  *
  * Existe porque había 396 atributos style="" inline contra 31 clases, y cuatro

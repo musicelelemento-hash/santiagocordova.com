@@ -598,6 +598,7 @@ SafeStorage.get(null).then(async (items) => {
                     `clave=#${passInput.id || passInput.name || '(sin id)'}`,
                     `botón="${(btn.innerText || btn.value || '').trim()}"`);
                 clearInterval(autoLoginInterval);
+                await SafeStorage.set({ sc_login_reintentos_pagina: 0 });
 
                 // ⏳ El SRI arranca el formulario de login con los campos
                 // DESHABILITADOS y los habilita él mismo con su propio script
@@ -711,7 +712,37 @@ SafeStorage.get(null).then(async (items) => {
                 }, 400);
             }
             attempts++;
-            if (attempts > 25) clearInterval(autoLoginInterval);
+            if (attempts > 25) {
+                clearInterval(autoLoginInterval);
+                // El formulario no apareció: puede ser internet lento o el portal
+                // a medio cargar. NO se marca al cliente — se recarga y se
+                // reintenta hasta 3 veces (antes se rendía en silencio).
+                const reintentosPaginaRes = await SafeStorage.get(['sc_login_reintentos_pagina']);
+                const reintentosPagina = Number(reintentosPaginaRes.sc_login_reintentos_pagina || 0);
+                if (reintentosPagina < 3) {
+                    await SafeStorage.set({ sc_login_reintentos_pagina: reintentosPagina + 1 });
+                    log.warn(`🔁 [LOGIN] No apareció el formulario de acceso. Reintento ${reintentosPagina + 1}/3 recargando la página...`);
+                    if (window.sriAssistant?.log) {
+                        window.sriAssistant.log(`🔁 [LOGIN] Formulario no visible: recargando (${reintentosPagina + 1}/3)…`);
+                    }
+                    await sleep(1500 * (reintentosPagina + 1));
+                    window.location.reload();
+                } else {
+                    await SafeStorage.set({ sc_login_reintentos_pagina: 0 });
+                    log.error('❌ [LOGIN] El portal no mostró el formulario de acceso tras 3 recargas. Se omite SIN marcar la clave.');
+                    if (typeof Omitidos !== 'undefined' && items.pending_sri_autofill?.ruc) {
+                        await Omitidos.anotar(items.pending_sri_autofill.ruc, 'portal_no_carga', {
+                            nombre: items.pending_sri_autofill?.name || items.pending_sri_autofill.ruc,
+                            detalle: 'La pantalla de acceso del SRI no cargó el formulario tras 3 recargas'
+                        });
+                    }
+                    await SafeStorage.remove(['pending_sri_autofill', 'pendingAction', 'actionTimestamp']);
+                    const esLoteLogin = items.auto_batch_enabled || items.pending_sri_autofill?.isBatch;
+                    if (esLoteLogin && typeof handleBatchNextClient === 'function') {
+                        setTimeout(() => handleBatchNextClient(), 2000);
+                    }
+                }
+            }
         }, 200);
         return;
     }
@@ -1518,6 +1549,14 @@ async function ejecutarAccionPendiente(items) {
         }
     }
 
+    // ── ¿Hay internet? ──────────────────────────────────────────────────────
+    // Sin red el portal no carga y todo lo que sigue parece un error del
+    // cliente. Se espera (hasta 90s) sin marcar a nadie.
+    if (typeof esperarConexionSRI === 'function' && !(await esperarConexionSRI(90000))) {
+        log.warn('📶 [RED] Sigue sin conexión tras la espera. Se mantiene la acción pendiente y NO se marca al cliente.');
+        return;
+    }
+
     // --- WORKFLOW TURBO (CICLO COMPLETO) ---
     let currentAction = items.pendingAction;
     if (currentAction?.startsWith('turbo_')) {
@@ -1544,6 +1583,9 @@ async function ejecutarAccionPendiente(items) {
 
             if (searchRes.noData) {
                 log.debug('ℹ️ Confirmado: No hay Facturas para este periodo.');
+                // Bandera: el portal CONFIRMÓ que el período está vacío; el paso 2
+                // no debe reintentar por «compras en cero».
+                await SafeStorage.set({ facturasPortalVacio: true, sc_facturas_reintentos: 0 });
                 await GhostMemory.set('facturas', { totalFacturas: 0, iva15: { cantidad: 0 }, iva0: { cantidad: 0 } });
                 const nextAction = getNextTurboStep('turbo_step2_extraer_facturas', items);
                 if (nextAction === 'FIN_TURBO') {
@@ -1555,6 +1597,7 @@ async function ejecutarAccionPendiente(items) {
                 }
             } else if (searchRes.tableFound && searchRes.desdeTxt && Array.isArray(searchRes.filasTxt)) {
                 log.debug(`📊 [TXT OFICIAL] Procesando ${searchRes.filasTxt.length} facturas recuperadas directamente desde el listado TXT del SRI...`);
+                await SafeStorage.set({ facturasPortalVacio: searchRes.filasTxt.length === 0, sc_facturas_reintentos: 0 });
                 let rucsAl5 = new Set();
                 if (typeof Proveedores !== 'undefined') {
                     try {
@@ -1597,8 +1640,9 @@ async function ejecutarAccionPendiente(items) {
             const res = await extraerTodasLasFacturas();
             await GhostMemory.set('facturas', res);
 
+            let informe = null;
             try {
-                const informe = await auditarExtraccionConTxt(
+                informe = await auditarExtraccionConTxt(
                     TIPO_COMPROBANTE.factura, res.totalFacturas || 0);
                 if (informe) {
                     await GhostMemory.set('auditoriaFacturas', informe);
@@ -1611,7 +1655,7 @@ async function ejecutarAccionPendiente(items) {
                     // la navegación (ver el catch de abajo, a propósito) pero
                     // SÍ frena el envío automático — mismo freno que ya usa
                     // una factura con tarifa ambigua.
-                    if (!informe.cuadra && typeof anotarIvaSinUbicar === 'function') {
+                    if (!informe.cuadra && (res.totalFacturas || 0) > 0 && typeof anotarIvaSinUbicar === 'function') {
                         await anotarIvaSinUbicar([
                             `El portal informa ${informe.segunPortal} comprobantes de compras y la extracción leyó ${informe.segunExtraccion}. ` +
                             'Revisar Comprobantes Recibidos antes de enviar: puede faltar una página o haber fallado la lectura.'
@@ -1625,6 +1669,44 @@ async function ejecutarAccionPendiente(items) {
                     }
                 }
             } catch (e) { /* auditar nunca puede frenar la extracción */ }
+
+            // ── COMPRAS EN CERO: verificar de nuevo antes de creerlo ────────
+            // El portal a veces todavía no muestra la tabla (internet lento, una
+            // recarga a medias) y la extracción legítimamente lee 0. Si el
+            // portal NO confirmó que el período está vacío, se repite la
+            // consulta hasta 3 veces antes de aceptar cero y avisar.
+            const estadoFacturas = await SafeStorage.get(['facturasPortalVacio', 'sc_facturas_reintentos']);
+            const portalVacio = estadoFacturas.facturasPortalVacio === true;
+            const reintentosCompras = Number(estadoFacturas.sc_facturas_reintentos || 0);
+            const extraccionCero = (res.totalFacturas || 0) === 0;
+            const portalDiceQueHay = informe && Number(informe.segunPortal) > 0;
+            const hayQueReintentar = extraccionCero && !portalVacio && (portalDiceQueHay || !informe);
+            if (hayQueReintentar && reintentosCompras < 3) {
+                const espera = 1500 * (reintentosCompras + 1);
+                await SafeStorage.set({
+                    sc_facturas_reintentos: reintentosCompras + 1,
+                    pendingAction: 'turbo_step1_facturas',
+                    actionTimestamp: Date.now()
+                });
+                log.warn(`🔁 [COMPRAS] Extracción en cero ${portalDiceQueHay ? `(el portal informa ${informe.segunPortal})` : '(el portal no confirmó vacío)'}: reintento ${reintentosCompras + 1}/3 en ${espera / 1000}s...`);
+                if (window.sriAssistant?.log) {
+                    window.sriAssistant.log(`🔁 Compras en cero: verificando de nuevo (intento ${reintentosCompras + 1}/3)…`);
+                }
+                await sleep(espera);
+                window.location.reload();
+                return;
+            }
+            if (!extraccionCero) {
+                await SafeStorage.set({ sc_facturas_reintentos: 0 });
+            } else if (hayQueReintentar) {
+                log.warn('⚠️ [COMPRAS] Sigue en cero tras 3 verificaciones. Se anota para revisar a mano y se sigue.');
+                if (typeof anotarIvaSinUbicar === 'function') {
+                    await anotarIvaSinUbicar([
+                        'Compras quedó en $0 tras 3 verificaciones y el portal no confirmó que el período esté vacío. ' +
+                        'Revisar Comprobantes Recibidos antes de enviar (puede haber fallado internet o una página sin leer).'
+                    ]);
+                }
+            }
 
             const nextAction = getNextTurboStep('turbo_step2_extraer_facturas', items);
             await SafeStorage.set({

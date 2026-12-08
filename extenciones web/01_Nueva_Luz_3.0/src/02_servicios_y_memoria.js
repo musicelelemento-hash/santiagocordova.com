@@ -1495,6 +1495,7 @@ const Omitidos = {
         identidad:          'La sesión abierta era de otro contribuyente. Suele resolverse reintentando.',
         sin_datos:          'No se pudieron extraer comprobantes.',
         portal_caido:       'El portal del SRI devolvió un error de servidor — NO es la clave ni la sesión. Se reintentó con esperas crecientes y siguió caído: probá más tarde.',
+        portal_no_carga:    'El portal del SRI no cargó la pantalla de acceso (internet lento o portal caído). NO es la clave: reintentar más tarde.',
         no_declara_iva:     'Este contribuyente no tiene obligacion de IVA. Revisar su regimen en la ficha.',
         ya_declarada:       'El periodo ya estaba declarado: el portal abrio una sustitutiva. Si hay que corregirla, hacela vos.'
     },
