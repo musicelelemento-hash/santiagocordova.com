@@ -1,7 +1,12 @@
-export interface Env {
+import {
+  WhatsAppEnv,
+  handleWhatsAppWebhookGet,
+  handleWhatsAppWebhookPost,
+  handleWhatsAppSend,
+} from "./whatsapp";
+
+export interface Env extends WhatsAppEnv {
   R2_VAULT: R2Bucket;
-  AUTH_KEY?: string;
-  SIGNING_SECRET?: string;
 }
 
 function getCorsHeaders(request: Request): Record<string, string> {
@@ -92,6 +97,43 @@ export default {
             },
           }
         );
+      }
+
+      // 2.1. WhatsApp Cloud API (Meta Webhook + envío con PDF firmado)
+      if (url.pathname === "/whatsapp/webhook") {
+        if (request.method === "GET") {
+          return handleWhatsAppWebhookGet(url, env);
+        }
+        if (request.method === "POST") {
+          const verifySignature = async (rawBody: string, header: string | null): Promise<boolean> => {
+            if (!env.WHATSAPP_APP_SECRET) return true;
+            if (!header || !header.startsWith("sha256=")) return false;
+            return verifyHmacSignature(env.WHATSAPP_APP_SECRET, rawBody, header.slice(7));
+          };
+          return handleWhatsAppWebhookPost(request, env, ctx, verifySignature);
+        }
+      }
+
+      if (url.pathname === "/whatsapp/send" && request.method === "POST") {
+        const signUrlIfNeeded = async (rawUrl: string): Promise<string> => {
+          const secret = env.SIGNING_SECRET || env.AUTH_KEY;
+          if (!secret) return rawUrl;
+          try {
+            const parsed = new URL(rawUrl);
+            if (parsed.pathname.startsWith("/files/") && !parsed.searchParams.get("sig")) {
+              const filePath = parsed.pathname.replace(/^\/files\//, "");
+              const exp = Math.floor(Date.now() / 1000) + 900;
+              const sig = await signMessage(secret, `${filePath}:${exp}`);
+              parsed.searchParams.set("exp", String(exp));
+              parsed.searchParams.set("sig", sig);
+              return parsed.toString();
+            }
+          } catch {
+            // Si no es URL absoluta, devolver tal cual.
+          }
+          return rawUrl;
+        };
+        return handleWhatsAppSend(request, env, corsHeaders, signUrlIfNeeded);
       }
 
       // 3. Endpoint para generar URLs Firmadas (GET /sign?path=...&expires=...)
