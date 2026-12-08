@@ -215,6 +215,29 @@ declaración presentada. Lo único que no se puede simular desde acá es el
 mensaje entrante real desde otro teléfono — ésa es la prueba que queda del lado
 del usuario.
 
+**Y la causa de fondo del «una sola flechita / a los clientes no les llega»
+(08-dic-2026, tarde): la SESIÓN estaba corrupta, no el código.** El log de
+Baileys mostraba `Failed to decrypt message with any known session` /
+`MessageCounterError: Key used already or never filled` / `Bad MAC`: el estado
+de claves del dispositivo estaba desincronizado (por los ciclos 440 de la
+sesión duplicada). Consecuencias: los mensajes salían aceptados por el servidor
+(una flechita) pero **los teléfonos no podían descifrarlos**, y el bot no podía
+leer lo que le escribían. Borrar las claves locales (`session-*.json`) no
+alcanzó: `Bad MAC` siguió. **Solución: vincular una sesión nueva.** La
+vinculación por *código* con la librería vieja (6.7.24) fallaba («no se puede
+vincular»), y el QR se quedaba cargando. Se migró el bot a **Baileys 7.1.1**
+(la actual; el `require` desde CommonJS funciona en Node 24 y el `tsc` compila
+sin cambios salvo importar `makeWASocket` con nombre) y se agregó
+`VINCULAR_CON_QR.bat` + `vincular-qr.js`: una página local
+(`http://127.0.0.1:3998`) con **QR grande que se renueva solo**, que respalda
+la sesión vieja, prueba la entrega automáticamente y arranca el bot.
+**Verificado con recibos reales**: `📬 [RECIBO] entregado a … (status 3)` en
+el log y `metadata.entregadoEn` en la fila de `notifications`; la pantalla de
+Notificaciones ahora muestra **«Entregada ✓»** cuando llegó la doble flechita
+(y «Enviada» cuando sólo la aceptó el servidor). El vinculador por código
+(`VINCULAR_WHATSAPP.bat`) quedó como alternativa; el camino recomendado es el
+QR.
+
 **Estado**: implementada y probada en envío el 08-dic-2026 (texto + PDF);
 pendiente: primer mensaje entrante real desde otro teléfono.
 
