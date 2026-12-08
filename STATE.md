@@ -20,6 +20,26 @@
 
 ---
 
+## 🔧 8-DIC-2026 (noche) · "Solo llenar (no enviar)" nunca extraía, y además se auto-enviaba igual que "completa"
+
+**Lo que pidió el usuario**: *"corrige eso de solo llenar por que no extrae y se supone que llenar bien es tener tambien los datos extaidos"*. Confirmado leyendo el código: el botón **👁 Solo llenar (no enviar)** (tarjeta del aviso de IVA detectado) llamaba directo a `runUnifiedWorkflow('NAVIGATE_AND_FILL', ...)`, que salta derecho al Formulario IVA **sin pasar por la extracción** (`turbo_step1_facturas` y siguientes). Llenaba Compras con lo que hubiera en `GhostMemory` de una sesión anterior — a veces nada.
+
+**Y había un segundo bug, peor, debajo de ése**: `NAVIGATE_AND_FILL` fijaba `autoDeclaration: true` **sin condición alguna**, así que aunque se hubiera extraído algo, al llegar al formulario `suggestWorkflowStartOnForm()` leía esa bandera y disparaba el llenado automático **y el envío**, exactamente igual que el modo "completa" — el rótulo "no enviar" era falso desde antes de este cambio.
+
+**Arreglado, `06_panel_interfaz.js` y `03_ingreso_y_sesion.js`, build `3.7.16+20261208.1056`:**
+
+1. Nuevo workType **`TURBO_FILL_ONLY`**: copia la extracción completa de `TURBO_FULL` (facturas, retenciones, NC) pero con `autoDeclaration: false` y una bandera nueva `soloLlenarSinEnviar: true`.
+2. El botón **👁 Solo llenar (no enviar)** ahora dispara `TURBO_FILL_ONLY` en vez de saltarse la extracción.
+3. `NAVIGATE_AND_FILL` ya **no pisa** la bandera: si `soloLlenarSinEnviar` venía activada, la respeta (`autoDeclaration: false`) en vez de forzar `true` siempre.
+4. El `FIN_TURBO` de `03_ingreso_y_sesion.js` (decide si pasar de extraer a llenar) ahora también mira `soloLlenarSinEnviar` — sin esto, la extracción de "solo llenar" terminaba mostrando sólo un reporte, sin llegar nunca al formulario.
+5. `suggestStep3()` y `handleFillForm()` ahora aceptan un modo "llenar sin avanzar": llenan Ventas + Compras + Retenciones + Resumen igual que siempre, pero **nunca** pulsan "Siguiente" ni entran al Cierre Mágico — quedan como borrador para que el contador revise y envíe él mismo (clic manual en el portal, o el botón 🏁/Cierre Mágico del panel).
+
+**Por qué es seguro**: confirmado que el único camino real de envío es `ejecutarCierreMagico()` (el watcher automático de resumen se sacó el 05-sep-2026, según el propio código) y que todos sus disparadores son o bien la cadena que arranca `avanzarSiguienteFormulario()` —que en modo "solo llenar" nunca se llama— o un botón manual del panel/HUD que exige un clic explícito. "Solo llenar" no puede, por diseño, terminar en un envío sin que el contador haga algo él mismo.
+
+**Verificado**: `node --check` limpio en los dos archivos, `npm run build` limpio, y corridos los 28 bancos de `tests/index.html` contra el build nuevo — **992 comprobaciones, todas en verde**. Sin regresiones.
+
+---
+
 ## 🚨🔧 8-DIC-2026 (noche) · La causa RAÍZ de "Compras en $0" no era el flujo manual: era un crash silencioso en la extracción misma — MACHUCA ORDOÑEZ CARLOTA ISABEL
 
 **El fix de la tarde (entrada de abajo) no alcanzaba.** Con la extensión ya
