@@ -20,6 +20,586 @@
 
 ---
 
+## 🚨🔧 8-DIC-2026 (noche) · La causa RAÍZ de "Compras en $0" no era el flujo manual: era un crash silencioso en la extracción misma — MACHUCA ORDOÑEZ CARLOTA ISABEL
+
+**El fix de la tarde (entrada de abajo) no alcanzaba.** Con la extensión ya
+recargada y entrando por el camino normal del lote (no manual), el usuario
+reportó el mismo síntoma de nuevo: "sigue sin tomar datos de compras". El log
+real mostró algo distinto y más grave que el caso de ALEIDA:
+
+```
+📋 DEBUG: Filas encontradas en tbody: 27
+❌ Error en fila 0 TypeError: l.map is not a function
+   at extraerFacturasPaginaActual (content.js:446:16087)
+... (se repite en las 27 filas)
+✅ DEBUG: Total facturas extraídas: 0
+🚨 [AUDITORÍA] El portal informa 27 comprobantes y la extracción leyó 0.
+```
+
+El bot SÍ llegó a Comprobantes Recibidos, SÍ encontró las 27 filas — y las
+tiró todas a la basura. Causa: en `04_extraccion_datos.js`, la línea que arma
+`textosCeldas` para sacar el RUC/fecha/clave de acceso de cada factura (dato
+para el ATS) hacía `celdas.map(...)` — pero `celdas` es un **NodeList**
+(`fila.querySelectorAll('td')`), y un NodeList **no tiene `.map()`**, sólo los
+`Array` lo tienen. Cada fila reventaba con `TypeError`, caía al `catch` que
+sólo logueaba el error, y la factura nunca llegaba a `facturas.push(...)`. El
+dato estaba perfectamente en pantalla; el bug estaba en cómo se leía.
+
+Mi primer fix de la tarde (el freno `iva_sin_ubicar` en `handleFillForm()`)
+**no cubría este caso**: sólo se dispara cuando `GhostMemory` no tiene NINGÚN
+objeto de facturas (`!storage.facturas`). Acá sí había un objeto — con todo en
+cero, por el crash — así que el freno no se activaba y el lote llegó otra vez
+hasta "Confirmando envío en diálogo...".
+
+**Dos arreglos, ambos en `extenciones web/01_Nueva_Luz_3.0/src/`, build
+`3.7.16+20261208.1029`** (`node --check` limpio en los dos archivos, `npm run
+build` limpio):
+
+1. **El bug real** (`04_extraccion_datos.js`): `celdas.map(...)` →
+   `Array.from(celdas).map(...)`. Esto es lo que hace que la extracción vuelva
+   a funcionar — sin esto, nada de lo demás importa.
+2. **Una red de seguridad nueva** (`03_ingreso_y_sesion.js`, fase
+   `turbo_step2_extraer_facturas`): la propia extensión YA sabía que algo
+   estaba mal —lo logueaba como "🚨 [AUDITORÍA]"— pero sólo avisaba por
+   consola y seguía navegando igual, sin frenar nada. Ahora, si el portal
+   informa una cantidad de comprobantes distinta a la que se leyó, se marca
+   `iva_sin_ubicar` (el mismo freno que ya usa una factura con tarifa
+   ambigua) — así que el Cierre Mágico **no puede** enviar solo, pase lo que
+   pase con la causa exacta del desajuste. Esto es deliberadamente **además**
+   del fix del punto 1, no en su lugar: cubre cualquier otro desajuste futuro
+   que todavía no conocemos, no sólo este bug puntual.
+
+**Verificado**: corridos los 28 bancos de `tests/index.html` contra el build
+nuevo — **992 comprobaciones, todas en verde**, incluido `iva5.html` (199,
+toca `04_extraccion_datos.js` de lleno) y los que tocan el flujo turbo de
+`03_ingreso_y_sesion.js`. Sin regresiones.
+
+**El usuario debe recargar la extensión en `chrome://extensions`** de nuevo
+para que este segundo fix tome efecto.
+
+---
+
+## 🚨🔧 8-DIC-2026 (tarde) · Declaración salió con Compras en $0 — RAMIREZ ALVARADO ALEIDA MARLENE, pendiente revisar sustitutiva
+
+**Qué pasó, con el log real del usuario**: entrando por el camino manual (login
+rechazado por la extensión como «bloqueada» — falso positivo, el usuario entró
+él mismo con el RUC/clave reales), la extensión detectó la sesión abierta y
+navegó directo al Formulario IVA **sin pasar antes por Comprobantes
+Recibidos**. Sin facturas extraídas en memoria, `handleFillForm()`
+(`06_panel_interfaz.js`) rellenaba Compras con **$0 por defecto** — y el modo
+"Modo auto activo" seguía igual hasta el **Cierre Mágico**, que la envió al
+SRI. Confirmado por el propio usuario: *"✅ IVA presentado · PERÍODO 2026-11"*
+para RUC `0702706813001` (ALEIDA MARLENE RAMIREZ ALVARADO).
+
+**PENDIENTE — decisión del usuario, no mía**: revisar las compras reales de
+ese período para ALEIDA y decidir si corresponde una **sustitutiva**. No se
+tocó nada de esa declaración ya presentada.
+
+**Arreglado el mismo día, en `06_panel_interfaz.js`** (build
+`3.7.16+20261208.1014`, `npm run build` limpio, `node --check` limpio):
+
+1. **El fallback de "sin facturas en memoria" ahora frena el envío
+   automático.** Sigue llenando con cero (para no trabar la pantalla), pero
+   marca `iva_sin_ubicar` — el mismo freno que ya usaba una factura con
+   tarifa ambigua — así que el Cierre Mágico ya **no puede** enviar sobre un
+   dato inventado. Queda como borrador para revisión y envío manual.
+2. **La tarjeta "✅ IVA presentado · FALTA EL ATS"** afirmaba que TODOS los
+   clientes presentan ATS — el usuario avisó que sólo uno de su cartera lo
+   hace. Cambiada a un aviso condicional ("si este cliente presenta ATS...")
+   con un botón "No presenta ATS" para descartarlo sin confundir.
+
+**Falta hacer** (no se pudo en el momento, usuario seguía declarando en
+vivo): correr los 22 bancos de `tests/index.html` contra estos dos cambios
+antes de darlos por completamente verificados — se verificó sólo sintaxis y
+build. El cambio es aditivo y reutiliza `anotarIvaSinUbicar`, que ya está
+probado por su cuenta, así que el riesgo es bajo, pero falta la pasada
+completa. **Pendiente aparte**: el falso positivo de "cuenta bloqueada" que
+hizo que el usuario entrara manual en primer lugar — no se investigó todavía,
+quedó anotado para la próxima sesión.
+
+**El usuario debe recargar la extensión en `chrome://extensions`** para que
+el fix tome efecto — se le avisó que eso corta la pestaña abierta, que lo
+haga en una pausa, no a mitad de un llenado.
+
+---
+
+## 📵 8-DIC-2026 · El WhatsApp nunca notificó una declaración: la cola `notifications` tenía 0 filas y las tres causas eran de base
+
+**Hallazgo verificado contra la base real el 08-dic-2026, no deducido del
+código** — el disparador estaba cableado, pero el camino entero estaba
+cerrado:
+
+- `notifications` tenía **0 filas**: `encolarNotificacionWhatsAppPendiente()`
+  (`01_utilidades_y_pdf.js:3091`) inserta con la llave **anon** y la RLS sólo
+  permite `authenticated` → HTTP 401
+  `{"code":"42501","message":"permission denied for table notifications"}`.
+  Nunca se encoló ni un PDF.
+- El CHECK `notifications_estado_check` **no acepta `'por_aprobar'`** (HTTP
+  400, código `23514`), y la extensión (`01_utilidades_y_pdf.js:3130`) y
+  `WhatsAppScreen.tsx:241-255` lo usan como estado inicial.
+- `clients.is_notified_whatsapp` y `notified_whatsapp_at` **no existen**
+  (`42703 column does not exist`): el bot las escribe al enviar y falla en
+  silencio; la ficha nunca pudo mostrar "avisado por WhatsApp" desde ahí.
+- El PDF a veces **sólo está en `declaration_history[].proof_file.content`**
+  como data URI base64 (**608** declaraciones) y no en `.url` (**226** con URL
+  pública de R2 que sí responde 200): el bot miraba sólo `.url` y mandaba
+  texto sin PDF.
+- El bot Baileys tenía **5 chats con `silenciadosHasta` a +120 min**
+  (`memoria_chats.json`): responder a mano desde el teléfono silenciaba ese
+  chat 120 min y el bot ignoraba las respuestas del cliente. Además ignoraba
+  a los desconocidos y en el chat propio sólo atendía `menu`/`!buscar`.
+- Log del bot: **147 "conectado" / 140 "Conexión cerrada (440)"** (bucle de
+  sesión reemplazada) y `dist/index.js` desactualizado respecto de
+  `src/index.ts`.
+
+**El arreglo, implementado el 08-dic-2026 (código; pendiente de prueba real):**
+
+- Bot (`whatsapp-bot/src/index.ts`): responde a **todo** entrante (incluye
+  desconocidos y chat propio), silencio corto en vez de 120 min, lookup por
+  `@lid`/`remoteJidAlt`, pagos también de desconocidos, PDF desde
+  `proof_file.content` base64 además de la URL, reconciliador
+  `clients.declaration_history` → `notifications` con marca de agua (no
+  reenvía historia vieja), despacho de `canal:'email'` con Resend en el mismo
+  proceso y guardas de socket único/backoff.
+- Web: pantalla nueva `screens/NotificacionesScreen.tsx` + ruta y menú. SQL
+  opcional: `santiagocordova-main/database/notifications_estado_por_aprobar.sql`
+  agrega `'por_aprobar'` al CHECK si se quiere el flujo de aprobación clásico.
+- **Decisión de diseño**: NO se abre `notifications` a `anon` — la llave va en
+  el bundle y cualquiera podría encolar envíos desde el número del estudio. El
+  encolado lo hace el bot con service key leyendo `clients.declaration_history`,
+  así que no hace falta tocar la RLS.
+
+**Pendiente**: reiniciar el bot de verdad (compilando `dist/` desde `src/`) y
+hacer la prueba desde el teléfono. Sin esas dos cosas, el diagnóstico y el
+código están escritos pero no verificados en producción. Detalle completo en
+`.agents/AGENTS.md` §0b.6 y §0c.
+
+---
+
+## ✅🚨 8-DIC-2026 · sri_contacts cerrado, y hallazgo nuevo: hay DOS bots de WhatsApp y el que respondía está caído
+
+**1. sri_contacts: CERRADO**, con el "sí cierralo" del usuario. Se borraron
+`sri_contacts_select_anon` y `sri_contacts_update_anon` (RLS de Supabase).
+Verificado: sólo quedan `sri_contacts_authenticated` (ALL, requiere login) y
+`sri_contacts_insert_anon` (INSERT, se dejó a propósito — probablemente la
+usa la importación del CSV de Chrome, no filtra nada existente). La tabla
+`clients.sri_password`/`iess_password`/`signature_password` **no se tocó**:
+es un riesgo ya documentado (§0b.2 de AGENTS.md) que se resuelve con la
+migración a `scBearer`, no con un parche de RLS suelto.
+
+**2. Por qué "0993083943" no contestaba al probar la IA de WhatsApp**:
+el usuario probó mandando "hola" + pedido de ayuda con una declaración y no
+hubo respuesta. Buscando la causa, **apareció `santiagocordova-main/whatsapp-bot/`**
+— un bot que yo no sabía que existía, construido con **`@whiskeysockets/baileys`**
+(cliente NO oficial de WhatsApp, prohibido en AGENTS.md raíz §0b.6 y en el
+`.agents/AGENTS.md` de la web, regla #4: "banean el número del estudio").
+Tiene sesión real ya logueada (`auth_info/creds.json`), IA propia (Gemini/
+OpenRouter), lee comprobantes de pago por foto, reenvía PDFs — un asistente
+completo, no un experimento.
+
+Su log (`whatsapp-bot/bot.log`) muestra que **SÍ estuvo corriendo y conectado**
+la noche del 07-dic ("✅ WhatsApp Business conectado") y que **se cayó poco
+después**: una excepción sin capturar de la propia librería Baileys
+(`assertSessions`/`sendRetryRequest`, error `bad-request`) mató el proceso
+Node entero. Nada lo reinicia solo. Encaja perfecto con la hora del reporte:
+el bot que de verdad contestaba (no el Worker nuevo de Meta que revisé y
+aseguré hoy mismo) estaba simplemente apagado.
+
+**No se tocó `whatsapp-bot/` ni se reinició.** Queda una decisión del
+usuario, anotada como propuesta nueva en `.agents/AGENTS.md` §0c: ¿seguir con
+Baileys (gratis, ya funciona, riesgo de baneo sin aviso) o migrar de verdad al
+Worker de Meta (ya asegurado con firma hoy) y apagar éste? Corregí además la
+nota que yo mismo había dejado hoy en AGENTS.md diciendo que la advertencia
+contra Baileys "ya no aplicaba" — era incorrecta, el propio hallazgo la
+contradice.
+
+**Decisión del usuario, mismo día**: seguir con Baileys — son 50
+contribuyentes mensuales, sin envío masivo, y el envío de PDFs ya pausa 18s
+entre uno y otro. Hice dos cosas: agregué una red de seguridad
+(`uncaughtException`/`unhandledRejection` en `whatsapp-bot/src/index.ts`) para
+que un crash de Baileys como el de anoche ya no tire abajo todo el proceso
+sin que nadie se entere, y **reinicié el bot** con su propio lanzador
+(`iniciar_oculto.vbs`). Confirmado activo: `http://localhost:3901/health` →
+`{"ok":true,"whatsappConnected":true}`. Detalle completo y lo que queda
+pendiente (supervisor de proceso, revisar si la cartera crece) en
+`.agents/AGENTS.md` §0c.
+
+---
+
+## 🚨 7-DIC-2026 (madrugada del 8) · Hallazgo crítico: contraseñas del SRI legibles sin login
+
+**Mientras revisaba el 🔁 y el WhatsApp recién configurado, encontré esto en
+Supabase (proyecto `afssvsxlxiwqgtcgvqxp`) y hay que decidirlo ANTES que
+cualquier otra cosa de esta entrada:**
+
+- La tabla `sri_contacts` (2.470 filas, columna `sri_password` en texto
+  plano) tiene una política RLS `sri_contacts_select_anon` que deja leer
+  **TODA la tabla con la llave pública (anon)**, sin ningún login — lo mismo
+  pasa con `sri_contacts_update_anon` (puede escribirse). También hay un
+  `GRANT SELECT` de `anon` sobre `clients.sri_password`,
+  `clients.iess_password` y `clients.signature_password` (la tabla principal,
+  ~140 clientes reales), con la política `clients_anon_sync_select` en
+  `qual: true`.
+- Lo de `clients` es un riesgo **ya conocido y documentado** (§0b.2 de
+  AGENTS.md): así habló Nueva Luz con Supabase desde el principio porque una
+  extensión sin backend propio no tiene otra forma de leer la clave del
+  cliente. Es precisamente lo que la sesión de estudio nueva (`scBearer`,
+  commit `660c884`) está empezando a reemplazar.
+- Lo de `sri_contacts` es distinto: **no está mencionado en ningún lugar de
+  AGENTS.md**. Por el default `origen:'csv-chrome'` y por el aviso de
+  CLAUDE.md sobre `import_passwords.js`, todo indica que es la tabla destino
+  de la importación del CSV de contraseñas de Chrome — y nadie la revisó
+  nunca para RLS. 2.470 filas es mucho más que la cartera real: probablemente
+  arrastra duplicados/basura de importaciones viejas.
+- **No toqué nada todavía** (ni RLS ni las filas): es un cambio de seguridad
+  en producción y hace falta el OK del usuario — sobre todo porque no sé si
+  algo (¿el propio `import_passwords.js`, corrido una sola vez a mano?) sigue
+  dependiendo de que `anon` pueda escribir ahí.
+- **Recomendación**: quitar `sri_contacts_select_anon` y
+  `sri_contacts_update_anon` (dejar sólo `authenticated`, igual que ya existe
+  `sri_contacts_authenticated`), y evaluar si esa tabla sigue haciendo falta
+  una vez que el CSV ya se importó a `clients`. Si todavía se usa para
+  importar, moverla a la sesión del estudio en vez de la llave pública.
+
+---
+
+## 🔁💬 7-DIC-2026 (madrugada del 8) · El 🔁 del popup, y revisión del WhatsApp recién configurado
+
+**1 · El 🔁 "Segunda vuelta" (recuperar PDF de ya declarados) — bug real,
+corregido.** `clientesSinComprobante()` en `popup.js` sólo miraba la memoria
+local de ESTA extensión (`sc_declaraciones_locales`): un cliente declarado
+desde otro navegador, u ANTES de que ese registro existiera, nunca entraba en
+la lista — el botón no hacía nada porque, para él, no había nada pendiente.
+Ahora también cruza el historial real de la web (`declaration_history` en
+`sc_clients_cache`, ya sincronizado): declarado ese período (`completado` /
+`enviada` / `pagada` / `realizada`) y sin `proof_file`/`pdfUrl`. A propósito
+deja afuera `por_pagar` — ahí no se envió nada todavía, no hay comprobante que
+recuperar; para eso está el lanzador 💰 que se armó horas antes. `node --check`
+limpio; los 992 bancos existentes siguen en verde (nadie prueba
+`clientesSinComprobante()` todavía — queda pendiente un banco nuevo).
+
+**2 · WhatsApp (Meta Cloud API) — revisado, un hueco de seguridad cerrado.**
+`cloudflare-r2-worker/src/whatsapp.ts` (nuevo) + el cableado en `index.ts` ya
+están bien encaminados: es la **API oficial** de Meta (no `whatsapp-web.js` ni
+Baileys, que AGENTS.md §0b.6 prohíbe) — `/whatsapp/webhook` recibe mensajes y
+contesta con Gemini (con un contexto del estudio razonable), `/whatsapp/send`
+manda texto o un PDF con link firmado de R2 (`AUTH_KEY`, mismo patrón que el
+resto del Worker).
+
+**El hueco**: `/whatsapp/webhook` (POST) no validaba que el mensaje viniera
+de verdad de Meta. Cualquiera que encontrara esa URL pública podía mandar un
+POST fingiendo "llegó un mensaje de tal número" y el bot contestaba —y
+enviaba WhatsApp— a cualquier número, a costa del saldo y la reputación del
+número del estudio. Corregido: ahora valida `X-Hub-Signature-256` (HMAC con
+el App Secret de Meta, reusando `verifyHmacSignature` que ya existía en
+`index.ts`) antes de procesar nada. **Falta que el usuario configure el
+secreto nuevo**: `npx wrangler secret put WHATSAPP_APP_SECRET` (el "App
+secret" de la app de Meta en developers.facebook.com, no el token de acceso)
+y volver a desplegar (`npx wrangler deploy`) — mientras no esté puesto, el
+Worker deja pasar sin validar (mismo criterio que el resto del archivo con
+`AUTH_KEY`), así que el hueco sigue abierto hasta ese paso. `npx tsc --noEmit`
+limpio.
+
+**Confirmado (research completada, 08-dic-2026):**
+
+- **Clasificación de contactos: NO EXISTE.** Ni campo, ni tabla, ni menú en
+  la web — búsqueda exhaustiva sin resultado. Si se construye, hay que
+  crearlo desde cero.
+- **`SalaDeEnvio.tsx` sigue siendo 100% manual** (`wa.me` a mano). El
+  automático de verdad corre por OTRO lado: la extensión encola sola
+  (`encolarNotificacionWhatsAppPendiente()`, `01_utilidades_y_pdf.js:3058`)
+  apenas sube el PDF; nace `por_aprobar` salvo que el interruptor
+  `autoEnviarDesdeExtension` de `WhatsAppScreen.tsx` esté activado; el bot de
+  Telegram (Baku) despacha esa cola cada 60s hacia el Worker nuevo.
+- **El correo tiene el motor armado pero nadie lo prende**: el mismo
+  despachador de Baku ya sabe mandar `canal:'email'` con el PDF adjunto
+  (Resend o Gmail), pero ningún lugar encola esa fila al completar una
+  declaración. Es la única pieza de las tres que de verdad falta construir.
+- `.agents/AGENTS.md` §0b.6 estaba desactualizado (describía el WhatsApp
+  oficial como "sin empezar" cuando ya está hecho) — corregido.
+
+---
+
+## 🔍 7-DIC-2026 (noche, más tarde) · Revisión del usuario: cuentas mezcladas, scroll y login manual
+
+**Lo que reportó el usuario** mirando la cartera en vivo: la pestaña "Otros"
+mezclaba mensuales/semestrales con cuentas que ni siquiera declaran (solo
+venta de firma electrónica, ej. CEDEÑO LUNA JOSELYN); el scroll del popup
+anclado seguía sin alcanzar cierta info; pidió una opción para dejar las
+credenciales puestas en el login del SRI y clickear "Ingresar" él mismo.
+
+**1 · "Otros" mezclaba motivos que no son una frecuencia distinta.**
+`separarPorRegimen()` en `popup.js` armaba "Otros" con cualquier cliente
+no-mensual salvo `motivo==='sin_frecuencia'` — eso dejaba pasar `inactivo`,
+`credencial_mala`, `solo_plan` y `aun_no_empieza`, que no son "otra
+frecuencia": son razones para no tocar a ese cliente ahora, cada una con su
+propio aviso aparte (la franja ⛔ de credencial bloqueada, por ejemplo).
+Cambiado a lista blanca (`OTROS_MOTIVOS_FRECUENCIA`: `semestral`,
+`no_mensual`, `historial_semestral`, `rimpe_popular`, `rimpe_emprendedor`).
+**Confirmado con Supabase** (consulta real, no supuesta): CEDEÑO LUNA BRIGITTE
+(0706534088001) tiene `is_active:false` y **0 declaraciones en su historial**
+pero su `tax_profile` dice `clientType:'completo'` / `requiresDeclarations:
+true` — el dato de la web está mal tageado para ella (debería ser
+`solo_plan`), no es un bug del filtro de inclusión del lote real
+(`isClientMensual()` en `src/01` ya la excluía bien por `is_active:false`;
+esto era puramente un problema de visualización en el popup). **Queda para
+el usuario decidir si corrige el tax_profile de esa cuenta en la web.**
+
+**2 · El scroll del popup anclado.** `body{overflow:hidden}` con varios
+avisos apilados (sesión, firma pendiente, credencial bloqueada, auditoría)
+podía superar los 600px fijos — esa parte quedaba invisible, sin ningún
+scroll que la alcance (no era que `.tab-content` no scrolleara: era que NO
+HABÍA scroll en absoluto para lo que quedaba por fuera). Cambiado a
+`overflow-y:auto` en el body como red de último recurso.
+
+**3 · 🖐️ Login manual** — toggle nuevo en el menú ⋯ (`chkLoginManual` /
+`sc_login_manual_click` en `chrome.storage.local`, apagado por defecto). Con
+el toggle prendido, `src/03_ingreso_y_sesion.js` deja el RUC y la clave
+escritos en el login y **no** clickea "Ingresar" solo — se frena antes del
+`btn.click()` automático y avisa con un toast. Motivo: se encontró en
+Supabase a dos clientes (CEDEÑO LUNA y RAMIREZ ALVARADO ALEIDA MARLENE,
+0702706813001) con `sriCredencial.estado:'bloqueada'` y "Intento fallido 1 de
+5" fechados **05-dic-2026 — dos días DESPUÉS** del fix de falsos bloqueos del
+03-dic (`REPARAR_FALSOS_BLOQUEOS.md`, nunca ejecutado para Supabase). No está
+confirmado si es el mismo bug u otro nuevo; el toggle es la salvaguarda
+mientras se investiga, para no seguir gastando intentos reales contra el SRI.
+Revisión de seguridad del cambio: pedida al agente `sri-security-reviewer`
+(en curso al cerrar esta entrada).
+
+**4 · 🧾 "Recuperar comprobantes" — sin resolver.** El usuario dice que no
+funciona pero no especificó cuál: hay DOS botones con ese rol — el 🧾 del
+HUD en el portal (`bajarTodosLosComprobantes()`, barre todos los años) y el
+🔁 "Segunda vuelta" del popup (`btnSegundaVuelta`/`clientesSinComprobante()`,
+solo mira el período actual vía `sc_declaraciones_locales`, un registro local
+que **caduca a los 5 días** — §2 de AGENTS.md, "Smart Silence"). Si es este
+segundo, el registro simplemente pudo vencerse y el botón desaparece (no se
+rompe, no tiene nada que listar). **Falta que el usuario precise cuál y qué
+hace/no hace al tocarlo** antes de tocar código acá.
+
+**Verificación**: `node --check` en los 2 archivos tocados + `popup.js`,
+`npm run build` (sello `3.7.16+20261207.2158`), los 29 bancos reales:
+**992/992 verdes**. Falta la prueba real contra el portal, sobre todo el
+toggle de login manual (nunca se probó un login real con el clic suspendido).
+
+**Corrección del mismo login manual, la misma noche**: el agente
+`sri-security-reviewer` encontró que el gate de `sc_login_manual_click` sólo
+cubría UNA de tres rutas de auto-click. Las otras dos —"declarar este
+cliente" desde la web (`SRI_AUTOFILL_DATA` en `02_servicios_y_memoria.js`) y
+el WAKE de `chrome.storage.onChanged` con la pestaña ya abierta
+(`03_ingreso_y_sesion.js`)— llaman a `executeLogin()`→`loginSRI()` directo,
+sin pasar por el bloque que se había tocado. Se movió el gate al único punto
+por el que pasan las tres: `loginSRI()` en `01_utilidades_y_pdf.js`, justo
+después de escribir RUC y clave y antes del `clickElement`/`b.click()`.
+Reconstruido y los 29 bancos otra vez: **992/992 verdes**.
+
+**Y de paso, lo que pidió el usuario sobre los "saldo a pagar"**: el cierre
+mágico YA guarda borrador y se frena solo cuando hay saldo a pagar (§4 de
+AGENTS.md) — nunca hacía falta tocar esa parte. Lo que faltaba era la
+**facilidad para volver a entrar**: antes había que acordarse del RUC y
+buscarlo a mano. Ahora el lanzador 🧑 "Entrar a un cliente" (`08_experiencia.js`,
+`abrirClientes()`) muestra arriba del buscador una sección "💰 Con saldo a
+pagar" leyendo `sc_declaraciones_por_pagar_aviso` (que ya se escribía, pero
+nadie lo mostraba), con el período y el monto de cada uno. Un clic reusa
+`_arrancarCliente()` —ahora acepta un período forzado, en vez del período
+objetivo de siempre— para entrar a ESE período puntual: como el cierre mágico
+se va a frenar otra vez por el mismo saldo, el resultado es el formulario
+lleno y listo para revisar y enviar a mano, que es justo lo que se pidió. Cada
+fila tiene un ✓ para sacarla de la lista una vez revisada a mano.
+Reconstruido, 992/992 verdes.
+
+**Pendiente, sin resolver todavía**: el usuario reportó un botón de
+"recuperar comprobantes" que no funciona, sin precisar cuál de los dos que
+existen (🧾 del HUD en el portal, o 🔁 "Segunda vuelta" del popup) — se le
+preguntó y la respuesta no llegó todavía en esta sesión.
+
+---
+
+## ⧉ 7-DIC-2026 (noche) · El popup anclado, saturado — botón "abrir en ventana"
+
+**Lo que pidió el usuario**: el popup anclado a la barra de Chrome (`popup.html`)
+se siente saturado y "no baja" con una cartera grande. Pidió una opción para
+verlo en ventana aparte, además de mejorar el anclado.
+
+**La causa**: `body` tiene `width:520px; height:600px; overflow:hidden` fijo
+— es el techo real de Chrome para un popup de acción, no algo que se pueda
+agrandar desde CSS sola. Con avisos (`#syncAviso`, onboarding), herramientas
+desplegadas y una cartera grande, el contenido se corta y no hay forma de
+llegar al resto: `.tab-content` es el único panel con scroll interno
+(`flex:1; overflow-y:auto`), todo lo demás es rígido.
+
+**Qué se hizo**:
+- Botón nuevo **⧉** en la cabecera (junto a ⋯), `popup.js: aplicarModoVentana()`.
+  Abre `chrome.windows.create({url: 'popup.html?win=1', type:'popup', width:560,
+  height:880})` — una ventana de Chrome de verdad, **redimensionable a mano**,
+  sin el techo de 600px del popup anclado.
+- `body.en-ventana` en `popup.html`: cuando la URL trae `?win=1`, el mismo
+  HTML/JS pasa de `width:520px;height:600px` a `width:100%;height:100vh` —
+  mismo código, sin duplicar una segunda página. El botón ⧉ se oculta solo
+  dentro de la ventana (no tiene sentido abrir otra ventana desde ahí).
+- `.tab-content{min-height:0}` agregado por las dudas (defensivo: el spec de
+  flexbox ya debería resolverlo a 0 con `overflow-y:auto`, pero no cuesta
+  nada fijarlo explícito).
+- El popup anclado en sí **no se tocó de fondo** — sigue con el mismo techo
+  de 600px porque es un límite de Chrome, no del CSS. La ventana aparte es el
+  escape real.
+
+**Verificación**: `node --check popup.js` limpio (`popup.js` no pasa por el
+build de Vite — se carga tal cual, solo `src/01-08` se concatenan). Los 29
+bancos corridos contra el server real (`localhost:8791/tests/index.html`):
+**992/992 verdes**, incluido `bendita.html` que carga el `popup.js` real con
+`DOMContentLoaded` simulado — la función nueva no rompió nada ahí. **Falta la
+prueba real**: recargar la extensión y abrir ⧉ con Chrome de verdad para ver
+la ventana, con sesión y cartera real.
+
+**Actualización, misma noche — el Side Panel ya está, no quedó solo propuesto**:
+el usuario pidió aplicar la idea. Se agregó:
+
+- `manifest.json`: permiso `"sidePanel"` + `"side_panel": {"default_path":
+  "popup.html?panel=1"}`. Con esto Chrome además lista sola la extensión en
+  su selector nativo de paneles (el ícono 📌 junto a marcadores), sin tocar
+  nada más.
+- Botón nuevo **📌** en la cabecera del popup, al lado de ⧉. Llama a
+  `chrome.sidePanel.open({windowId})` — se puede invocar desde un botón
+  DENTRO del popup de acción porque cuenta como gesto del usuario (soportado
+  desde Chrome 116). El popup se cierra solo al abrir el panel, comportamiento
+  normal de Chrome.
+- `aplicarModoVentana()` en `popup.js` se generalizó para leer `?win=1` o
+  `?panel=1` por igual: mismo `body.en-ventana` fluido para los dos modos, y
+  cada botón (⧉/📌) se esconde solo cuando ya estás adentro de ese modo —
+  no tiene sentido abrir una ventana desde la ventana, ni anclar desde el
+  panel ya anclado.
+- El popup anclado de siempre queda intacto: sigue siendo el acceso rápido de
+  un clic, con sus mismos 600px, ahora con dos salidas (⧉ ventana, 📌 panel)
+  para cuando la cartera no entra ahí.
+
+**Verificación**: `node --check popup.js` limpio, `manifest.json` parsea
+(`node -e "JSON.parse(...)"`). Los 29 bancos corridos de nuevo contra el
+servidor real: **992/992 verdes** (un corte intermedio fue el servidor de
+pruebas apagándose solo entre llamadas, no una regresión — se confirmó
+reiniciándolo y corriendo limpio). **Falta la prueba real**: recargar la
+extensión en `chrome://extensions` y probar ⧉ y 📌 contra el Chrome de
+verdad — el `sidePanel.open()` desde dentro de un popup de acción es un
+comportamiento nuevo de Chrome (116+) que ningún banco puede simular.
+
+---
+
+## 🎨 7-DIC-2026 (tarde) · Unificando "Obsidian & Liquid Gold" en toda la suite
+
+**Lo que se vio**: el HUD (`SriLoopHUD`) ya tenía desde antes un rediseño
+completo — bordes dorados, íconos SVG línea (Lucide) reemplazando los emoji,
+botones circulares, anillo de progreso en ▶, punto que late en verde "vivo"
+— pero quedaban piezas sueltas que seguían hablando el idioma celeste viejo:
+el token `--sc-activo` (foco/acento, usado en toda la interfaz), el panel
+grande (🗔), el sidebar de anticipación del login, y tres botones de la capa
+de experiencia (`08_experiencia.js`: 👁‍🗨 modo de vista, 📋 resumen, 🧑
+lanzador de clientes) que seguían en emoji sueltos en vez de SVG.
+
+**Qué se hizo** (sólo retinte de color + 3 íconos nuevos, ninguna lógica
+tocada):
+- `01_utilidades_y_pdf.js` → `instalarEstilosSC()`: `--sc-activo` pasó de
+  celeste (`#7dd3fc`) a dorado (`#C9A96E`); token nuevo `--sc-vivo:#4edea3`
+  (el verde-menta que ya usaba el HUD para "esto sigue corriendo", distinto
+  del verde `--sc-ok` de "éxito"). `.sc-panel` y el sidebar de anticipación
+  del login recibieron el mismo filo dorado superior que ya tenía el HUD y
+  el toast.
+- `06_panel_interfaz.js`: el panel grande (🗔) también con el filo dorado.
+- `07_navegacion_sri.js`: 3 íconos SVG nuevos en `SC_ICONOS` (`ojo`,
+  `resumen`, `persona`), mismo estilo Lucide 15×15 que los ~25 existentes.
+- `08_experiencia.js`: esos 3 botones ahora usan los SVG en vez de emoji
+  (`_boton()` recibe `iconoSvg` y hace `innerHTML`, no `textContent`); el
+  avatar del cliente y el número del cronómetro pasaron de celeste a verde
+  "vivo", coherente con el punto que late.
+
+**Verificado por el agente `hud-design-reviewer`**: aprobado con 2
+observaciones menores (un *fallback* de color que quedó celeste y dos
+elementos de progreso sin retintar), ambas corregidas en el mismo pase.
+
+**Comprobado**: `node --check` en los 4 archivos + `npm run build` (814 KB,
+build `3.7.16+20261207.1534`) + suite completa — **992 comprobaciones,
+todas verdes**, tres corridas distintas durante el pase, sin regresiones.
+**Falta la corrida real** recargando la extensión en el portal — ningún
+cambio de esta tarde se vio contra el SRI real, sólo contra el DOM simulado
+de los bancos.
+
+**Nota aparte**: los bancos ya son **29**, no 22 — la tabla de la §9c de
+`.agents/AGENTS.md` quedó desactualizada (la escribió quien agregó el banco
+22). Y existe un octavo módulo, `src/08_experiencia.js` (committed en
+`201f471`, 910 líneas: modo cockpit/limpio, cronómetro del lote, resumen,
+lanzador de clientes), que la lista de "Los 7 Módulos Semánticos" de la §1
+de AGENTS.md no menciona. Ninguna de las dos cosas se corrigió en esta
+sesión — quedan anotadas para la próxima pasada de limpieza de docs.
+
+---
+
+## 🩹 7-DIC-2026 · Reparación de la corrida del 3-dic + HUD: el cajón 🧰 quedaba escondido
+
+**Reparación de Supabase (hecha, vía Claude en vivo)**: de 10 fichas marcadas
+`bloqueada`, 8 eran el falso positivo del bug del 3-dic (motivo genérico
+"Cuenta bloqueada en el SRI") y se limpiaron. Quedaron 2 sin tocar porque
+tienen mensaje específico del portal ("Clave inválida / inactiva. Intento
+fallido…"), que parece un bloqueo real: `CEDENO LUNA JOSELYN BRIGITTE`
+(0706534088001) y `RAMIREZ ALVARADO ALEIDA MARLENE` (0702706813001). **Falta
+el paso 1 de la reparación** (limpiar `chrome.storage.local` del navegador que
+corrió el lote — ver `REPARAR_FALSOS_BLOQUEOS.md`), eso lo hace el usuario.
+
+**Auditoría de diseño (agente `hud-design-reviewer`) + arreglo**: encontró que
+el HUD, por defecto, solo mostraba `⠿ ▶ ⋯ 🛑` — todo lo demás, **incluido el
+propio botón del cajón 🧰**, vivía dentro de `#slh-herramientas`
+(`display:none`, solo se mostraba con "⋯"). Era una regresión real: un
+contador no veía cómo pausar paso a paso, declarar al logueado, ver omitidos,
+cerrar la declaración, ni **abrir el cajón de herramientas**, sin antes
+descubrir un botón "⋯" sin rótulo.
+
+Arreglado en `src/07_navegacion_sri.js`: `slh-paso`, el bloque de estado,
+`slh-aqui`, `slh-omitidos`, `slh-omitir`, `slh-cerrar` y `slh-cajon-btn` ahora
+son hijos directos de la barra, visibles siempre (junto a `slh-play`/`slh-mas`/
+`slh-stop`). El `<div id="slh-herramientas">` que queda detrás de "⋯" sólo
+guarda ya lo contextual: el anexo ICE (3 botones) y el selector de período —
+se le cambió el rótulo para que diga eso. También: `#slh-estado` tenía un
+`!important` que lo pisaba a 10.5px por debajo del piso de legibilidad del
+proyecto (11px) — corregido; y el panel grande (🗔) se subió de `bottom:25px`
+a `bottom:92px` para no taparse con la barra en la misma esquina. Se sacó
+también un `</div>` huérfano que quedó de una limpieza a medias anterior.
+
+Verificado: `node --check` en los dos archivos tocados (`07_navegacion_sri.js`,
+`06_panel_interfaz.js`) + `npm run build` + suite completa — **992
+comprobaciones, todas verdes** (se actualizó la expectativa de
+`iva5.html` sección J2, que codificaba el bug viejo). Build
+`3.7.16+20261207.1413`. **Falta la corrida real** recargando la extensión en
+el portal — no se verificó con capturas contra el SRI real en esta sesión.
+
+---
+
+## 🩹 3-DIC-2026 · Falso positivo masivo: «cuenta bloqueada» en TODOS los clientes
+
+**Síntoma**: al correr un lote, cada cliente salía omitido con *«El SRI reporta
+que la cuenta de … está bloqueada/inactiva. Omitida para continuar el lote.»*
+No eran 500 cuentas bloqueadas: ese texto lo escribe la extensión.
+
+**Causa**: `isAccountLocked` (`03_ingreso_y_sesion.js`) aplicaba
+`/(bloquead|suspendid|inactiv)/` y `/recuperar\s+clave/i` al **contenedor
+entero** del login (`#kc-content-wrapper`), donde vive SIEMPRE el enlace
+«Generar o recuperar clave» (captura 02 de la Biblia). El bot leía el texto
+fijo del portal como si el SRI hubiera avisado un bloqueo; como la
+comprobación corre al cargar la página —antes de cualquier intento— fallaba
+para todos. Es el **cuarto** caso de «el bot leyéndose a sí mismo» (§0c).
+
+**Arreglo** (build `3.7.16+20261203.2153`):
+- `avisoDeBloqueoDelPortal(aviso, texto)` en `01_utilidades_y_pdf.js`: en el
+  cartel de error vale la palabra suelta; en el texto libre se exige **frase
+  armada** (sujeto + bloquead/suspendid/inactiv/inhabilitad).
+- `loQueDiceElFormularioDeAcceso()` y `_sriTextoError()` sacan los enlaces del
+  clon antes de leer.
+- `manifest.json` 3.7.16; `tests/login.html` secciones F-I (16 comprobaciones
+  nuevas). Suite completa: **992 comprobaciones verdes**.
+
+**Pendiente de una pasada del usuario**: las marcas de la corrida mala no se
+borran solas. El procedimiento (snippet para la bóveda local + SQL para
+Supabase) está en
+[`extenciones web/01_Nueva_Luz_3.0/REPARAR_FALSOS_BLOQUEOS.md`](extenciones%20web/01_Nueva_Luz_3.0/REPARAR_FALSOS_BLOQUEOS.md).
+
+---
+
 ## 🤝 1. REGLAS DE CONVIVENCIA Y FLUJO MULTI-AGENTE
 
 1. **Arquitectura de la Extensión (Nueva Luz 3.0):**

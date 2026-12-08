@@ -136,6 +136,215 @@ dejá dicho qué agregaste.
 > Formato en la §0a. Lo que está acá **no está hecho**: es lo que una IA vio y
 > dejó anotado para que lo decida el usuario, u otra IA con más contexto.
 
+### Propuesta · El WhatsApp nunca notificó: la cola estaba cerrada para la extensión, el estado 'por_aprobar' no existe y el bot ignoraba a los desconocidos
+
+**Quién la propone**: Claude · 08-dic-2026, cerrando el diagnóstico que dejó
+anotado la propuesta siguiente, esta vez probando contra la base real.
+**Qué se vio**: `notifications` tenía **0 filas** — nunca se encoló ni un PDF.
+No era que faltara el disparador: el camino entero estaba cerrado, y cada
+cerradura se probó contra el proyecto real, no se dedujo del código:
+
+- La función `encolarNotificacionWhatsAppPendiente()` de la extensión
+  (`extenciones web/01_Nueva_Luz_3.0/src/01_utilidades_y_pdf.js:3091`, llamada
+  en `:3061`) inserta con la llave **anon**, y la RLS de `notifications` sólo
+  permite `authenticated`: HTTP 401
+  `{"code":"42501","message":"permission denied for table notifications"}`.
+  Por eso no se encoló nunca nada.
+- El CHECK `notifications_estado_check` **no acepta `'por_aprobar'`** (probado:
+  HTTP 400, código `23514`). La extensión (`01_utilidades_y_pdf.js:3130`) y
+  `screens/WhatsAppScreen.tsx:241-255` lo usan/escriben como estado inicial,
+  así que ese estado no puede existir hoy.
+- `clients.is_notified_whatsapp` y `notified_whatsapp_at` **no existen**
+  (probado: `42703 column does not exist`). El bot las escribe al enviar y
+  falla en silencio; la ficha nunca puede mostrar «avisado por WhatsApp» desde
+  ahí.
+- El PDF de la declaración a veces sólo está en
+  `declaration_history[].proof_file.content` como data URI base64 (**608
+  declaraciones**); en otros casos hay `.url` pública de R2 (**226**, responde
+  200). El bot sólo miraba `.url`, así que mandaba texto sin PDF.
+- El bot Baileys tenía en `memoria_chats.json` **5 chats con
+  `silenciadosHasta` a +120 min**: cada vez que Santiago contesta a mano desde
+  su teléfono, el código silencia ese chat 120 min y el bot ignora las
+  respuestas del cliente en ese lapso. Además ignoraba a todo contacto que no
+  fuera cliente registrado y cuyo texto no pareciera consulta contable; y en el
+  chat propio sólo atendía `menu`/`!buscar`.
+- El log del bot acumulaba **147 «conectado» / 140 «Conexión cerrada (440)»**
+  (bucle de sesión reemplazada) y `dist/index.js` estaba desactualizado
+  respecto de `src/index.ts`, así que el código que corría no era el que se
+  leía.
+
+**Qué se propone**: que el encolado deje de depender de la extensión y lo haga
+el bot con **service key**, leyendo `clients.declaration_history` con un
+reconciliador nuevo y **marca de agua** (no reenvía historia vieja); que el bot
+atienda todo lo que entra —desconocidos y chat propio incluidos— con un
+silencio corto en vez de 120 min; que saque el PDF de `proof_file.content`
+base64 cuando no haya URL; que despache también el `canal:'email'` con Resend
+desde el mismo proceso; y que el socket único/backoff evite el bucle de
+reconexiones. **No abrir `notifications` a `anon`**: la llave va en el bundle
+de la extensión y cualquiera podría encolar envíos desde el número del estudio
+— por eso la RLS no se toca. La web suma `screens/NotificacionesScreen.tsx`
+con su ruta y menú, y el archivo opcional
+`santiagocordova-main/database/notifications_estado_por_aprobar.sql` agrega
+`'por_aprobar'` al CHECK **sólo si** se quiere el flujo de aprobación clásico
+(no hace falta correrlo para que el envío salga).
+
+**Qué cuesta / qué rompe**: el bot pasa a contestar a desconocidos, que es lo
+que el usuario venía pidiendo pero cambia el comportamiento frente a un chat
+personal — el criterio de a quién responder queda pendiente (la clasificación
+de contactos sigue sin existir, ver §0b.6). El reconciliador necesita la marca
+de agua para no disparar meses de declaraciones viejas de una; la tiene. La
+pantalla nueva es código sin ver en pantalla. Y nada de esto se puede dar por
+bueno hasta reiniciar el bot de verdad (compilando `dist/` desde `src/`) y
+probar desde el teléfono: el mensaje de prueba del 08-dic nunca llegó al
+protocolo de WhatsApp, así que esa verificación sigue pendiente y no la
+resuelve ningún cambio de código.
+
+**La causa real del «no contesta», encontrada al probar el envío (08-dic-2026
+10:30): WhatsApp ya migró los chats a LID.** Con el socket real se comprobó que
+`sendMessage` a `...@lid` funciona, y a `...@s.whatsapp.net` devuelve
+`bad-request` dentro de `assertSessions` (la consulta USync que resuelve el
+número hacia LID responde 400). El bot mandaba **todo** a
+`...@s.whatsapp.net`: la cola de PDFs y cualquier respuesta a un número — por
+eso «el bot está conectado pero no manda nada». Arreglo: `resolverDestino()`
+resuelve el LID con `onWhatsApp()` antes de mandar, cachea 12 h y persiste el
+mapa teléfono↔LID en `files/whatsapp_lid_map` (así un mensaje entrante que sólo
+trae LID también se reconoce como cliente). Probado con el número de prueba
+`0993083943`: **dos mensajes entregados y marcados `enviado` en
+`notifications`**, uno de texto y uno con PDF adjunto y el saludo de
+declaración presentada. Lo único que no se puede simular desde acá es el
+mensaje entrante real desde otro teléfono — ésa es la prueba que queda del lado
+del usuario.
+
+**Estado**: implementada y probada en envío el 08-dic-2026 (texto + PDF);
+pendiente: primer mensaje entrante real desde otro teléfono.
+
+### Propuesta · Hay DOS bots de WhatsApp en el repo, y se pisan entre sí — el Baileys es el que se cayó
+
+**Quién la propone**: Claude · 08-dic-2026, mientras diagnosticaba por qué el
+número de prueba `0993083943` no contestaba.
+**Qué se vio**: además del Worker de Cloudflare con la Cloud API oficial de
+Meta (revisado y asegurado el mismo día, ver más abajo en esta sección),
+existe **`santiagocordova-main/whatsapp-bot/`**: un segundo bot, con
+`@whiskeysockets/baileys` (`package.json`) como dependencia directa — exactamente
+la librería no oficial que esta misma sección prohíbe (más arriba, el bloque
+«⚠️ `whatsapp-web.js` / Baileys están DESCARTADOS»). Tiene sesión real ya
+logueada (`whatsapp-bot/auth_info/creds.json` y decenas de `pre-key-*.json`),
+`render.yaml` con disco persistente para esa sesión, y tres scripts de
+arranque automático en Windows (`ACTIVAR_INICIO_AUTOMATICO.bat`,
+`iniciar_oculto.vbs`, `INICIAR_WHATSAPP.bat`). No es un experimento abandonado:
+tiene IA propia (Gemini/OpenRouter), lee fotos de comprobantes de pago,
+reenvía el último PDF declarado y crea tareas — un asistente completo.
+
+`whatsapp-bot/bot.log` (local, en esta máquina) muestra que SÍ estuvo
+corriendo: `✅ WhatsApp Business conectado (Menú Admin + Visión Pagos + Gestión
+Web).` la noche del 07-dic-2026, y que el proceso **murió** poco después con
+una excepción no capturada de la propia librería Baileys
+(`assertSessions`/`sendRetryRequest`, `Boom bad-request` al reintentar el
+envío de una sesión de cifrado) — Node se cerró solo. Nada lo reinicia
+después de ese crash salvo un reinicio de Windows o que alguien lo vuelva a
+arrancar a mano. Coincide en el tiempo con el reporte del usuario de que el
+número de prueba no contestó el 08-dic-2026: la explicación más simple es que
+el bot que de verdad estaba respondiendo (Baileys) estaba muerto, no el
+Worker de Meta.
+
+**Por qué importa, más allá del bug puntual**: WhatsApp no deja que el mismo
+número sea a la vez una sesión normal (Baileys/WhatsApp Web, lo que este bot
+usa) y un número de la Business Platform (Cloud API de Meta, lo que el
+Worker usa). Si en algún momento el número del estudio se migró a la Cloud
+API, es esperable que la sesión de Baileys quede inestable o se cierre sola
+tarde o temprano — y si todavía NO se migró, es la Cloud API la que no está
+recibiendo nada real todavía. **No se puede saber desde el código cuál de
+los dos es "el de verdad" sin que el usuario lo diga.**
+**Qué se propone**: que el usuario decida, con el riesgo a la vista —
+(a) seguir con Baileys porque ya funciona y es gratis, sabiendo que un día
+puede banear el número del estudio sin aviso, con el proceso bajo un
+supervisor que lo reinicie solo (hoy no lo tiene); o (b) migrar de verdad al
+Worker de Meta (ya asegurado el 08-dic-2026 con verificación de firma) y
+apagar/retirar `whatsapp-bot/`. No tocar nada de los dos sin esa decisión.
+**Qué cuesta / qué rompe**: nada todavía — no se tocó `whatsapp-bot/`. Un
+reinicio simple (correr `npm start` de nuevo) resolvería el síntoma de hoy
+sin resolver el riesgo de fondo.
+**Estado**: **DECIDIDA el 08-dic-2026 por el usuario — sigue con Baileys.**
+Motivo: *«estamos empezando, no vamos a enviar mensajes masivos... somos 50
+contribuyentes mensuales»*, y el envío ya pausa 18s entre uno y otro
+(`PAUSA_ENTRE_ENVIOS_MS`, `src/index.ts`). El riesgo de baneo del número del
+estudio queda aceptado a ese volumen, no descartado como regla general — si
+la cartera crece a los 500 contribuyentes de la meta del proyecto, esta
+decisión hay que revisarla, no asumir que sigue vigente.
+
+Se hizo, el mismo día: (1) **red de seguridad contra el crash** —
+`process.on('uncaughtException'|'unhandledRejection', ...)` en
+`src/index.ts`, justo antes de arrancar el servidor HTTP: si Baileys vuelve a
+lanzar una excepción como la del 07-dic (`assertSessions`/`sendRetryRequest`,
+`Boom bad-request`), ya no tira abajo todo el proceso — se registra y
+reconecta a los 5s, igual que el cierre normal de `connection.update`. No
+arregla la causa (es un bug/desincronización de la propia librería), sólo
+evita que el bot quede mudo sin que nadie se entere. (2) **reiniciado** con
+su propio lanzador (`wscript iniciar_oculto.vbs`, el mismo que usa el inicio
+automático de Windows) y confirmado conectado (`/health` → `whatsappConnected:
+true`). `npm run build` limpio.
+
+**⚠️ CORRECCIÓN el mismo 08-dic-2026, horas después: la red de seguridad del
+punto (1) tenía un bug propio, y causó el síntoma que el usuario reportó.**
+Probando con un contacto real ("Imprenta", no cliente) el mensaje no llegó
+respuesta — no por las palabras clave ni por `esConsultaContable()`: la
+excepción de Baileys volvió a disparar (es un bug de retry-receipt de la
+propia librería, dispara fácil con un chat nuevo sin sesión de cifrado
+cacheada), el `unhandledRejection` la agarró como se diseñó, **pero el
+`setTimeout(() => void iniciarWhatsApp(), 5000)` abría un SEGUNDO socket en
+paralelo sobre la MISMA sesión** mientras el primero seguía vivo — y WhatsApp
+los echa a los dos en bucle (`conflict` → `DisconnectReason.connectionReplaced`,
+código 440). El log quedó con **135 ciclos** de "conectado"/"cerrada (440)"
+en pocos minutos: el bot estuvo prácticamente todo ese rato sin una conexión
+estable, así que cualquier mensaje de prueba en esa ventana se perdía.
+
+Corregido: `manejarFalloFatal()` ya **NO** llama a `iniciarWhatsApp()` — sólo
+registra el error y sigue. El socket vivo (`sockActual`) casi siempre sigue
+conectado cuando este bug de Baileys ocurre (es un error de UN mensaje, no de
+la conexión); si la conexión de verdad se cae, el `connection.update` close
+que ya existía sabe reconectar solo, de a un socket a la vez. Reiniciado
+(mismo lanzador) y confirmado estable (`/health` → `whatsappConnected:true`,
+sin nuevos ciclos de conflicto en 15s de observación).
+
+**Tercera vuelta, con logging de depuración de Baileys activado
+(`BAILEYS_DEBUG=1`, agregado como variable opt-in, no afecta producción):
+el mensaje de prueba de `0993083943` a `0978980722` NUNCA llegó al proceso.**
+Ni el log propio (`📩 [MSG]`, agregado al tope de `messages.upsert`) ni el
+número en ninguna forma aparecieron en la traza completa de Baileys durante
+la ventana de prueba. Lo que SÍ se vio fue el crash de `assertSessions`/
+`sendRetryRequest` otra vez — pero resultó ser de un **grupo de WhatsApp sin
+relación** (`120363279756959890@g.us`, participante `593984525666`, "No
+session found to decrypt message"): el crash de la noche del 07-dic y el de
+hoy NO los disparó nuestra prueba, los dispara tráfico ambiente de ese grupo
+cada vez que llega un mensaje suyo que esta sesión no puede descifrar.
+
+**Conclusión: el mensaje de prueba no llegó al nivel del protocolo de
+WhatsApp, no es un bug de nuestro código** (nunca entra a `messages.upsert`,
+así que ningún filtro nuestro — cliente, palabra clave, silenciado,
+cooldown — participa). Esto hay que verificarlo DESDE EL TELÉFONO, no desde
+el código: revisar en WhatsApp Business del celular → ⋮ → Dispositivos
+vinculados, que esta sesión de Node figure ahí y sea la única; y confirmar en
+el teléfono que mandó la prueba si el mensaje a `0978980722` quedó con un solo
+check (no entregado) o dos (entregado). Queda pendiente esa confirmación del
+usuario antes de seguir tocando código del bot.
+
+**Lección para la próxima vez que se toque este archivo**: un `catch`/
+`process.on` que "arregla" un crash reconectando a ciegas puede ser peor que
+el crash — mismo espíritu que la regla de este proyecto contra reintentar
+rápido sobre un servidor ya saturado (§2d, el SRI). Verificar siempre con el
+proceso real corriendo unos minutos, no sólo con el build limpio.
+
+**Lo que sigue pendiente, anotado para cuando la cartera crezca**: la red de
+seguridad nueva evita que una excepción mate el proceso, pero no cubre un
+crash del proceso completo por otra vía (ej. memoria, Windows reiniciando
+sin el inicio automático activo, el `.vbs` no copiado a Startup en esta
+máquina). Sin un supervisor de proceso (pm2, o Task Scheduler con
+"reiniciar si falla"), un apagón de Windows o un crash fuera de
+`uncaughtException`/`unhandledRejection` sigue dejando el bot mudo hasta que
+alguien lo note. Con 50 contribuyentes y envío manual pausado, el costo de
+no tenerlo es bajo; si la cartera crece, revisar esto junto con la decisión
+de arriba.
+
 ### Propuesta · `pintarProveedores()` reimplementa a mano lo que `porQueDecidir()` y `pendientes()` ya resuelven
 
 **Quién la propone**: Claude · 06-nov-2026, en una auditoría del panel 🏷️
@@ -348,10 +557,22 @@ en un lugar distinto y cada una descubierta en producción:
 | modales | `offsetParent` era null en todo `position:fixed`; `dismissSridialogs()` nunca cerró uno |
 | login | `document.body.innerText` incluía el HUD, y el bot creyó que el SRI lo rechazaba |
 | período | sin cabecera se raspaba la página entera y salía cualquier mes |
+| bloqueo | 03-dic-2026: el contenedor del login trae SIEMPRE el enlace «Generar o recuperar clave»; leerlo como aviso marcó como bloqueados a **todos** los contribuyentes y el lote se saltó entero |
 
-Es el mismo error tres veces. No es mala suerte: es que **no hay una sola
+Es el mismo error cuatro veces. No es mala suerte: es que **no hay una sola
 manera correcta de leer texto del portal**, así que cada quien improvisa la
 suya.
+
+**El cuarto caso ya está corregido** (03-dic-2026): el bloqueo lo decide
+`avisoDeBloqueoDelPortal()` (`src/01_utilidades_y_pdf.js`). En el cartel de
+error vale la palabra suelta; en el texto libre se exige una **frase armada**
+—sujeto (clave / cuenta / usuario / RUC / contribuyente / acceso) junto a
+«bloquead», «suspendid», «inactiv» o «inhabilitad»— y
+`loQueDiceElFormularioDeAcceso()` saca los enlaces del clon antes de leer.
+Banco: `tests/login.html` secciones F-I (16 comprobaciones nuevas). Esta
+propuesta de abajo **sigue abierta**: el arreglo la vuelve menos urgente, no la
+cierra.
+
 **Qué se propone**: un helper único —`textoDelPortal(zonaOSelector)`— que
 clone, saque los nodos de la extensión y devuelva el texto; que **devuelva
 `null`** si la zona no existe, en vez de caer al `body`; y una comprobación en
@@ -516,8 +737,9 @@ sospecha puntual). Banco: `tests/lote.html`, secciones E2-E3.
 | Laboratorio de proveedores · el mapa CIIU → crédito | cimiento hecho, falta el mapa | **el contador** | §7 · §9b · §0b.1 |
 | Casilleros 502 / 512 (sin derecho a crédito) | ✅ cableado 04-nov-2026 — se buscan por NÚMERO de casillero, no por `id` | §9a · §0b.1 |
 | Casillero 560 (IVA generado del 540) | `id` sin confirmar | 📐 + Biblia | §6 C |
-| Notificar declaraciones por WhatsApp | sala de envío lista, falta el automático | código + cuenta Meta | §0b.6 |
-| Email automático con el PDF adjunto | decidido, no empezado | código | §0b.6 |
+| Notificar declaraciones por WhatsApp | ✅ Cloud API de Meta construida y cableada (08-dic-2026) — cola automática desde la extensión + despachador de Baku cada 60s | §0b.6 |
+| Email automático con el PDF adjunto | motor listo (mismo despachador de WhatsApp), falta encolarlo al declarar | código | §0b.6 |
+| Clasificar contactos (nuevo/actual/amistad) | no existe — ni campo, ni menú | web + criterio del usuario | §0b.6 |
 | Tipos de comprobante que faltan (ND, liquidación) | códigos sin leer del portal | una consulta al `<select>` | §8a |
 | Empresas fantasmas | dataset sin bajar | código | §10 |
 | El XML, cableado al flujo automático | 2 de 3 casos hechos (5% y ambiguas); falta activo fijo | código | §11 · §0b.7 |
@@ -856,41 +1078,70 @@ dato que sólo se saca escribiendo a mano es un dato que no se saca.
 
 ### 0b.6 · Notificar las declaraciones — dónde está y qué falta
 
-> El detalle vive en **`santiagocordova-main/.agents/AGENTS.md` §5**. Acá va lo
-> justo para saber que existe y no reconstruirlo.
+> **Esta sección estaba desactualizada — corregido el 08-dic-2026 (Claude),
+> a partir de una exploración real del código, no de lo que decía acá.** La
+> Cloud API de Meta (prohibida como `whatsapp-web.js`/Baileys, permitida
+> como API oficial) **ya está construida y cableada**, no es un «falta»
+> pendiente. Lo que sigue abajo del todo (hasta el aviso de
+> `whatsapp-web.js`) es la versión vieja, dejada para no perder el porqué de
+> `SalaDeEnvio.tsx`.
 
-**Hecho (07-sep-2026)**: `components/features/SalaDeEnvio.tsx`. El botón
-«💬 Notificar WhatsApp» de la matriz la abre con los clientes seleccionados.
-Una pestaña por vez, dos teclas por cliente (Enter abre, Enter confirma, S
-saltea), y **el mensaje lleva el enlace al comprobante** firmado por 30 días
-(`linkDelComprobante` en `services/fileService.ts`).
+**El estado real, de punta a punta (verificado contra la base real el 08-dic-2026):**
 
-Nació porque el envío masivo llamaba a `window.open` una vez por cliente en el
-mismo tick: el navegador dejaba pasar dos o tres y **bloqueaba el resto sin
-avisar**, y el código marcaba a los 27 como notificados igual. Clientes
-registrados como avisados sin haber recibido nada.
+| Pieza | Qué hace | Dónde |
+| :--- | :--- | :--- |
+| `notifications` (la tabla) | **Tenía 0 filas** el 08-dic-2026: nunca se encoló ni un PDF, aunque la extensión y el despachador estuvieran cableados. Las tres filas de abajo explican por qué. | Supabase, proyecto `afssvsxlxiwqgtcgvqxp` |
+| RLS de `notifications` | Sólo permite `authenticated`; la extensión inserta con la llave **anon** → HTTP 401 `{"code":"42501","message":"permission denied for table notifications"}`. Por eso la fila nunca llega. | `01_utilidades_y_pdf.js:3061` (llamada) · `:3091` (`encolarNotificacionWhatsAppPendiente()`) |
+| CHECK de `notifications.estado` | **No acepta `'por_aprobar'`** — probado: HTTP 400, código `23514`. La extensión crea la fila en `por_aprobar` por defecto, así que ese estado no puede existir hoy en la base. | `01_utilidades_y_pdf.js:3130` · `screens/WhatsAppScreen.tsx:241-255` |
+| `clients.is_notified_whatsapp` / `notified_whatsapp_at` | **No existen** — probado: `42703 column does not exist`. El bot las escribe al enviar y falla en silencio; la ficha nunca puede mostrar «avisado por WhatsApp» desde ahí. | `whatsapp-bot/src/index.ts` |
+| El PDF de la declaración | A veces sólo está en `declaration_history[].proof_file.content` como data URI base64 (**608 declaraciones**); en otros casos hay `.url` pública de R2 (**226**, responde 200). El bot sólo miraba `.url` → mandaba texto sin PDF. | `whatsapp-bot/src/index.ts` |
+| `components/features/SalaDeEnvio.tsx` | Manual puro: abre `wa.me/<tel>?text=...` (WhatsApp Web), una pestaña por cliente. **No usa** el Worker nuevo. | `SalaDeEnvio.tsx:206` |
+| El despachador (Baku) | Un `setInterval` cada 60s en el bot de Telegram recorre `notifications` en `pendiente` y las manda: `whatsapp` → Worker/Meta (`/whatsapp/send`, mismo contrato de `whatsapp.ts`), `email` → Resend o Gmail con el PDF adjunto. **Con 0 filas nunca tuvo qué mandar.** | `telegram-bot/src/dispatcher.ts:98-258`, arrancado en `index.ts:4226-4228` |
+| El Worker de WhatsApp | `/whatsapp/send` (manda texto o PDF firmado) y `/whatsapp/webhook` (recibe mensajes, contesta con Gemini) — API oficial de Meta, revisado y con su hueco de firma cerrado el 08-dic-2026 (ver STATE.md) | `cloudflare-r2-worker/src/whatsapp.ts` |
+| El bot Baileys (el que quedó elegido) | Implementado el 08-dic-2026: **encola él mismo** con service key leyendo `clients.declaration_history` (reconciliador nuevo, con marca de agua: no reenvía historia vieja) y despacha `canal:'email'` con Resend en el mismo proceso. No se abrió `notifications` a `anon` a propósito. | `whatsapp-bot/src/index.ts` |
+| `services/notifications.ts` | Tiene `enviarNotificacionWhatsAppAhora()`, que llama al Worker directo — **ninguna pantalla la invoca** (0 llamadas confirmadas al 08-dic-2026) | `notifications.ts:220-246` |
+| Pantalla de notificaciones | Nueva `screens/NotificacionesScreen.tsx` + ruta y menú — **en curso el 08-dic-2026** | `santiagocordova-main/screens/` |
+| Email automático al declarar | El faltante de antes ya está tomado: **no lo encola la extensión**, lo encola el reconciliador del bot, y el despacho de Resend vive en el mismo proceso. Falta verlo salir una vez de verdad. | `whatsapp-bot/src/index.ts` |
+| SQL opcional `'por_aprobar'` | `database/notifications_estado_por_aprobar.sql` agrega `'por_aprobar'` al CHECK si el usuario quiere el flujo de aprobación clásico. **No hace falta correrlo** para que el envío salga. | `santiagocordova-main/database/` |
 
-**Falta, en este orden:**
+**En una frase**: la extensión nunca pudo encolar una notificación —llave **anon** contra una tabla que sólo acepta `authenticated`, un estado `'por_aprobar'` que el CHECK rechaza (`23514`) y columnas de aviso que no existen (`42703`)—, así que el WhatsApp nunca notificó una declaración y la cola quedó en **0 filas**. El 08-dic-2026 el encolado se mudó al bot (service key leyendo `clients.declaration_history`), el bot aprendió a mandar el PDF que sólo está en `proof_file.content` y a despachar el email con Resend desde el mismo proceso; la extensión **sigue sin** permiso para escribir en `notifications` — a propósito.
 
-1. **Email automático con el PDF adjunto** — elegido por el usuario como lo
-   siguiente. Lo caro ya está hecho: `telegram-bot/src/gmail.ts:100` envía por
-   la API de Gmail y `telegram-bot/src/database_ops.ts` ya lee
-   `sri_declaraciones`. Gmail da 500 envíos por día, de sobra para 500
-   contribuyentes una vez al mes. Es el único canal donde el comprobante viaja
-   **adjunto** y sin que nadie haga clic.
-2. **WhatsApp Cloud API (Meta)** — el único camino oficial a «un botón y
-   salieron los 500», y el único que adjunta el PDF por WhatsApp. Necesita
-   cuenta de Meta Business, número dedicado y plantilla aprobada. Meta cobra
-   por mensaje y sus condiciones se mueven seguido: **verificar el precio
-   actual antes de comprometerse**, no confiar en lo que recuerde una IA.
-3. **Verificar la sala en pantalla con datos reales** — nunca se hizo, porque
-   llegar a la matriz necesita sesión.
+**Qué quedó resuelto el 08-dic-2026 (código, todavía no verificado en producción):**
+
+- **La cola se llena sin la extensión**: el reconciliador del bot lee `clients.declaration_history` con service key y crea las filas en `notifications`; la marca de agua evita reenviar historia vieja. No se abrió la RLS a `anon` (la llave va en el bundle del content script: cualquiera podría encolar envíos desde el número del estudio).
+- **El PDF que antes no salía**: el bot lo toma de `proof_file.content` base64 cuando no hay `.url` pública de R2.
+- **El email**: ya tiene disparador (el reconciliador) y despacho con Resend en el mismo proceso del bot; el endpoint `/email/declaracion` de Baku queda como camino viejo.
+- **El bot atiende lo que entra**: desconocidos y el chat propio incluidos, con un silencio corto en vez de los 120 min que tenía en `memoria_chats.json`, y guardas de socket único/backoff para el bucle que había dejado 147 «conectado» / 140 «Conexión cerrada (440)». `dist/index.js` se compila desde `src/index.ts`.
+
+**Pendiente, después del arreglo del 08-dic-2026:**
+
+1. ~~**Conectar el disparador del correo**~~ **RESUELTO el 08-dic-2026** — ya no lo encola la extensión (no tiene permiso): lo crea el reconciliador del bot con service key desde `clients.declaration_history`, y el correo sale con Resend desde el mismo proceso. El viejo patrón de `01_utilidades_y_pdf.js` queda sólo como referencia: abrir la RLS a `anon` para eso fue **descartado a propósito**. Falta verlo salir una vez de verdad, junto con la prueba desde el teléfono.
+2. **La clasificación de contactos (nuevo cliente / cliente actual / amistad-familiar) NO EXISTE** — ni campo, ni tabla, ni menú en la web (búsqueda exhaustiva confirmada el 08-dic-2026). Importa sobre todo para `/whatsapp/webhook`: hoy contesta con Gemini a **cualquier** número que escriba, sin distinguir si es un cliente o un familiar — si el número de WhatsApp Business se usa también para algo personal, cualquiera que no sea cliente recibe la respuesta de "asesor contable". Si se construye, debería vivir como un campo nuevo (p.ej. `tax_profile.contactCategory`) y el webhook debería leerlo antes de generar la respuesta automática.
+3. **Verificar la sala en pantalla con datos reales** — nunca se hizo, porque llegar a la matriz necesita sesión.
 
 > ⚠️ **`whatsapp-web.js` / Baileys están DESCARTADOS.** Son clientes no
 > oficiales que se hacen pasar por WhatsApp Web. Funcionan, son gratis, y son
 > lo que contesta cualquier tutorial. Pero violan los términos y el número que
 > se banea es **el del estudio**, por donde escriben 500 contribuyentes. No
 > construir esto salvo pedido explícito del usuario sabiendo el riesgo.
+> **CORRECCIÓN 08-dic-2026: esta advertencia SÍ sigue aplicando — y de hecho
+> se materializó.** La entrada de abajo (y la del 08-dic-2026 más arriba en
+> esta misma sección) decía que ya no hacía falta porque "lo construido es
+> la Cloud API oficial de Meta". Eso describía sólo la mitad del repositorio.
+> Existe además `santiagocordova-main/whatsapp-bot/` — un segundo bot,
+> **con `@whiskeysockets/baileys` como dependencia directa**, con sesión real
+> ya logueada (`auth_info/creds.json`), con disco persistente en Render
+> (`render.yaml`) y con scripts de arranque automático en Windows
+> (`ACTIVAR_INICIO_AUTOMATICO.bat`, `iniciar_oculto.vbs`). Es justamente el
+> «cliente no oficial» que esta advertencia prohíbe. El log local
+> (`whatsapp-bot/bot.log`) muestra que SÍ estuvo corriendo y conectado
+> («✅ WhatsApp Business conectado») la noche del 07-dic-2026, y que se cayó
+> con una excepción no capturada de Baileys (`assertSessions` /
+> `sendRetryRequest`, Boom `bad-request`) que mató el proceso Node entero —
+> coincide con el reporte del usuario de que el número de prueba no
+> contestó el 08-dic-2026. Mientras no se decida cuál de los dos sistemas es
+> el que corre de verdad, **no asumir que el camino oficial (Meta Cloud API)
+> es el que está respondiendo** — ver la propuesta nueva en la §0c.
 
 ### 0b.7 · El XML: cableado para dos de los tres casos — hecho el 12-sep-2026
 
