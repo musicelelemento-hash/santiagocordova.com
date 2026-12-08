@@ -804,7 +804,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const est = document.getElementById('estadoResend');
         const clave = String(document.getElementById('emailResendKey')?.value || '').trim();
         const desde = String(document.getElementById('emailResendFrom')?.value || '').trim()
-            || 'Soluciones Contables Pro <onboarding@resend.dev>';
+            || 'SC TRIBUTARIO <onboarding@resend.dev>';
         const destino = String(document.getElementById('emailTo')?.value || '').trim();
         if (!clave) { if (est) { est.textContent = 'Falta la clave de Resend.'; est.dataset.hay = 'no'; } return; }
         if (!destino) { if (est) { est.textContent = 'Poné un destinatario fijo para la prueba.'; est.dataset.hay = 'no'; } return; }

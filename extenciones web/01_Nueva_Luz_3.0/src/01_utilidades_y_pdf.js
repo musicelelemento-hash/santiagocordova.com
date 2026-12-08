@@ -2521,13 +2521,13 @@ async function enviarCopiaDeclaracion({ ruc, nombre, periodo, pdfUrl }) {
       'Si necesita una copia física o tiene alguna consulta, puede responder a este correo.',
       '',
       'Saludos cordiales,',
-      cfg.firma || 'Soluciones Contables Pro',
+      cfg.firma || 'SC TRIBUTARIO',
     ].join('\n');
 
     // Resend directo: clave en resendKey, o el token si ya empieza con re_.
     const resendKey = String(cfg.resendKey || (String(cfg.token || '').startsWith('re_') ? cfg.token : '')).trim();
     if (resendKey) {
-      const from = String(cfg.resendFrom || '').trim() || 'Soluciones Contables Pro <onboarding@resend.dev>';
+      const from = String(cfg.resendFrom || '').trim() || 'SC TRIBUTARIO <onboarding@resend.dev>';
       await enviarEmailResend({ apiKey: resendKey, from, to, subject: asunto, text: texto, pdfUrl });
       log.info(`[CORREO] Comprobante de ${nombre || ruc} (${mes}) enviado por Resend a ${to}.`);
       return;
@@ -3143,7 +3143,7 @@ async function encolarNotificacionWhatsAppPendiente({ ruc, clientName, periodo, 
     }
   } catch (e) { /* sin config previa: queda en por_aprobar para seguridad */ }
 
-  const cuerpo = `Estimado/a ${nombreReal}:\n\nLe informamos que su declaración de IVA correspondiente a ${periodo} fue presentada correctamente ante el SRI.\n\nAdjuntamos su comprobante oficial en PDF.\n\nSaludos cordiales,\nSoluciones Contables Pro`;
+  const cuerpo = `Estimado/a ${nombreReal}:\n\nLe informamos que su declaración de IVA correspondiente a ${periodo} fue presentada correctamente ante el SRI.\n\nAdjuntamos su comprobante oficial en PDF.\n\nSaludos cordiales,\nSC Tributario`;
   await fetch(`${supabaseUrl}/rest/v1/notifications`, {
     method: 'POST',
     headers,

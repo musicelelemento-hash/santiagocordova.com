@@ -9,7 +9,7 @@ export interface WhatsAppEnv {
   STUDIO_CONTEXT?: string;
 }
 
-const DEFAULT_STUDIO_CONTEXT = `Eres el asistente virtual de **Soluciones Contables Pro (Santiago Córdova)** en Ecuador.
+const DEFAULT_STUDIO_CONTEXT = `Eres el asistente virtual de **SC TRIBUTARIO (Santiago Córdova)** en Ecuador.
 Responde en español, de forma cordial, breve y clara (máximo 4-5 líneas por mensaje).
 
 Información oficial del estudio:
@@ -61,7 +61,7 @@ async function generateAutoReply(
   senderName?: string
 ): Promise<string> {
   const fallback =
-    `Hola${senderName ? ` ${senderName}` : ""}, gracias por escribir a Soluciones Contables Pro. ` +
+    `Hola${senderName ? ` ${senderName}` : ""}, gracias por escribir a SC TRIBUTARIO. ` +
     `Nuestro horario es de lunes a viernes de 08:30 a 17:30. ` +
     `En breve un asesor revisará tu consulta.`;
 
