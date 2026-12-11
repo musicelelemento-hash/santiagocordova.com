@@ -12,6 +12,18 @@ function _scLocalSet(clave, valor) {
 // Escucha mensajes de SantiagoCordova.com y sincroniza la Matriz Completa y Credenciales de Declaración
 console.log("⚡ [SC PRO Bridge Nueva Luz 3.0] Conectado al Sistema Web SantiagoCordova.com");
 
+// Anunciar a la web que esta versión ya soporta el modo semestral (S1/S2).
+// La web habilita el botón «Correr semestrales» solo si ve esta capacidad.
+try {
+  const cap = JSON.parse(localStorage.getItem('sc_extension_capabilities') || '{}');
+  if (!cap.semestral) {
+    cap.semestral = true;
+    cap.semestralDesde = '3.7.17';
+    localStorage.setItem('sc_extension_capabilities', JSON.stringify(cap));
+  }
+  localStorage.setItem('sc_extension_semestral', '1');
+} catch (e) { /* sin localStorage: la web simplemente no habilita el botón */ }
+
 // La web marca "aún no empieza a declarar" con clientStartPeriod (primer período
 // en el que el cliente tiene obligación). Si se especifica un período de referencia,
 // se valida contra él; de lo contrario, se usa el mes calendario anterior.

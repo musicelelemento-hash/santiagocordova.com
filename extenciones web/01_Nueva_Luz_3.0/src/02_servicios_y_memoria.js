@@ -5200,6 +5200,12 @@ window.addEventListener('message', async (event) => {
     }
 
     if (event.data.type === 'SRI_START_BATCH_DECLARATION' && event.data.data) {
+        const d = event.data.data;
+        const declType = String(d.declarationType || 'mensual').toLowerCase();
+        const semesterRaw = d.semester || (typeof d.targetPeriod === 'string' && /-S[12]$/i.test(d.targetPeriod)
+            ? d.targetPeriod.split('-').slice(-1)[0]
+            : '');
+        const semester = semesterRaw ? String(semesterRaw).toUpperCase() : '';
         const actionType = d.mode === 'recover_pdf_only' ? 'recoverPDF' : 'turbo_step1_facturas';
         let pToUse = d.workflowPeriod;
         if (!pToUse && d.clients && d.clients.length > 0 && d.clients[0].period && /^\d{4}-\d{2}$/.test(d.clients[0].period)) {
@@ -5209,7 +5215,10 @@ window.addEventListener('message', async (event) => {
         if (!pToUse) {
             pToUse = (typeof SriLoop !== 'undefined' && SriLoop.periodoPorDefecto) ? SriLoop.periodoPorDefecto() : { year: new Date().getFullYear(), monthIndex: new Date().getMonth() - 1 };
         }
-        const pStr = `${pToUse.year}-${String(pToUse.monthIndex + 1).padStart(2, '0')}`;
+        if (semester) pToUse = { ...pToUse, semester };
+        const pStr = semester
+            ? `${pToUse.year}-${semester}`
+            : `${pToUse.year}-${String(pToUse.monthIndex + 1).padStart(2, '0')}`;
 
         // 🛡️ Filtro de seguridad: excluir clientes que YA tienen comprobante guardado para este período
         const cacheRes = await SafeStorage.get(['sc_clients_cache', 'sc_declaraciones_locales']);
@@ -5256,6 +5265,7 @@ window.addEventListener('message', async (event) => {
             auto_batch_index: 0,
             auto_batch_mode: actionType,
             auto_batch_period: pToUse,
+            auto_batch_semestre: semester || null,
             workflowPeriod: pToUse,
             sri_master_switch_on: true,
             sri_auto_mode: true,
@@ -5266,6 +5276,7 @@ window.addEventListener('message', async (event) => {
                 cola: queue,
                 indice: 0,
                 periodo: pToUse,
+                semestre: semester || null,
                 latido: Date.now(),
                 motivo: 'Iniciado desde SRI_START_BATCH_DECLARATION',
                 paso: false,

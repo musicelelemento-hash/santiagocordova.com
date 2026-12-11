@@ -4372,6 +4372,8 @@ async function ejecutarNavegacionDeclaracion(periodData) {
     }
 
     const { year, monthIndex } = periodData;
+    const esSemestral = Boolean(periodData && periodData.semester);
+    const semesterKey = esSemestral ? String(periodData.semester).toUpperCase() : '';
 
     try {
         // PASO 0: ESPERA DEL PORTAL (OPTIMIZADO v10.0)
@@ -4486,11 +4488,12 @@ async function ejecutarNavegacionDeclaracion(periodData) {
         }
 
         // PASO 2: OBLIGACIÓN (Selection 2011 - Robust v2)
-        log.debug('🔍 Paso 2: Selección 2011...');
-        safeStatus('🎯 Seleccionando Obligación 2011...');
+        log.debug(`🔍 Paso 2: Selección ${esSemestral ? 'DECLARACIÓN SEMESTRAL IVA' : '2011'}...`);
+        safeStatus(`🎯 Seleccionando Obligación ${esSemestral ? 'semestral de IVA' : '2011'}...`);
 
         await dismissSridialogs();
 
+        const obligacionBusqueda = esSemestral ? 'SEMESTRAL' : '2011';
         const getLabelObligacion = () => document.getElementById('frmFlujoDeclaracion:somObligacion_label');
         let selectionOk = false;
 
@@ -4499,8 +4502,8 @@ async function ejecutarNavegacionDeclaracion(periodData) {
             if (await cortarSiPidieronParar('selección de la obligación')) return;
             await dismissSridialogs();
             let labelActual = getLabelObligacion();
-            if (labelActual && labelActual.textContent.includes('2011')) {
-                log.info('✅ Obligación 2011 ya seleccionada.');
+            if (labelActual && (labelActual.textContent || '').toUpperCase().includes(obligacionBusqueda)) {
+                log.info(`✅ Obligación ${obligacionBusqueda} ya seleccionada.`);
                 selectionOk = true;
                 break;
             }
@@ -4515,26 +4518,23 @@ async function ejecutarNavegacionDeclaracion(periodData) {
                     // ELITE v13.0: Búsqueda global del elemento LI (PrimeFaces inyecta al final del body)
                     const allItems = Array.from(document.querySelectorAll('.ui-selectonemenu-item, li'));
                     return allItems.find(li => 
-                        li.textContent.includes('2011') && 
+                        (li.getAttribute('data-label') || li.textContent || '').toUpperCase().includes(obligacionBusqueda) && 
                         esVisible(li) // Solo elementos visibles
                     );
-                }, 3000, `Opción 2011 (Intento ${attempt + 1})`);
+                }, 3000, `Opción ${obligacionBusqueda} (Intento ${attempt + 1})`);
 
                 if (opt) {
-                    log.info('✅ Opción 2011 encontrada. Clickeando...');
-                    clickElement(opt, '2011');
+                    log.info(`✅ Opción ${obligacionBusqueda} encontrada. Clickeando...`);
+                    clickElement(opt, obligacionBusqueda);
                     await waitForPortal(); // Esperar Ajax del SRI que carga los periodos
-                    // Lo que se espera es que la etiqueta diga 2011, que es
-                    // justo lo que se comprueba abajo. Un segundo fijo era una
-                    // apuesta; esto sigue apenas pegó y aguanta más si tarda.
                     await esperarAjaxSri(() => {
                         const l = getLabelObligacion();
-                        return l && (l.textContent || '').includes('2011');
-                    }, 'la obligación 2011 seleccionada', 6000);
+                        return l && (l.textContent || '').toUpperCase().includes(obligacionBusqueda);
+                    }, `la obligación ${obligacionBusqueda} seleccionada`, 6000);
 
                     // Verificar si pegó
                     labelActual = getLabelObligacion();
-                    if (labelActual && labelActual.textContent.includes('2011')) {
+                    if (labelActual && (labelActual.textContent || '').toUpperCase().includes(obligacionBusqueda)) {
                         selectionOk = true;
                         break;
                     }
@@ -4546,8 +4546,8 @@ async function ejecutarNavegacionDeclaracion(periodData) {
         if (selectionOk) {
             progress(50);
         } else {
-            log.error('🚫 Fallo crítico: No se pudo seleccionar la obligación 2011.');
-            throw new Error('No se pudo seleccionar la obligación 2011. Por favor selecciona manualmente y el asistente continuará.');
+            log.error(`🚫 Fallo crítico: No se pudo seleccionar la obligación ${obligacionBusqueda}.`);
+            throw new Error(`No se pudo seleccionar la obligación ${obligacionBusqueda}. Por favor selecciona manualmente y el asistente continuará.`);
         }
 
         // PASO 3: SELECCIÓN DE PERIODO (Año/Mes)
@@ -4570,7 +4570,52 @@ async function ejecutarNavegacionDeclaracion(periodData) {
             return (el && esVisible(el)) ? el : null;
         }, 8000, 'Calendar Input Periodo');
 
-        if (calendarInput) {
+        if (esSemestral) {
+            const etiquetaSemestre = semesterKey === 'S1' ? `PRIMER SEMESTRE ${year}` : `SEGUNDO SEMESTRE ${year}`;
+            log.debug(`📅 Interfaz SEMESTRAL: año ${year}, ${etiquetaSemestre}`);
+
+            const elegirSelectonemenu = async (idBase, texto) => {
+                const labelId = `${idBase}_label`;
+                const label = await waitFor(
+                    () => document.getElementById(labelId) || document.querySelector(`[id*="${idBase.split(':').pop()}"]`),
+                    7000,
+                    `Selector ${idBase}`
+                );
+                if (!label) return false;
+                if ((label.textContent || '').toUpperCase().includes(String(texto).toUpperCase())) return true;
+
+                const contenedor = label.closest('.ui-selectonemenu') || label.parentElement;
+                const trigger = contenedor
+                    ? (contenedor.querySelector('.ui-selectonemenu-trigger') || contenedor)
+                    : label;
+                clickElement(trigger, `Dropdown ${idBase}`);
+
+                const opcion = await waitFor(() => {
+                    return Array.from(document.querySelectorAll('.ui-selectonemenu-item, .ui-selectonemenu-list-item, li'))
+                        .find(li => esVisible(li) &&
+                            (li.getAttribute('data-label') || li.textContent || '').trim().toUpperCase() === String(texto).trim().toUpperCase());
+                }, 5000, `Opción ${texto}`);
+                if (!opcion) return false;
+
+                clickElement(opcion, String(texto));
+                await waitForPortal();
+                await sleep(600);
+                const labelFinal = document.getElementById(labelId) || label;
+                return (labelFinal.textContent || '').toUpperCase().includes(String(texto).toUpperCase());
+            };
+
+            const anioOk = await elegirSelectonemenu('frmFlujoDeclaracion:somAnio', String(year));
+            const semestreOk = await elegirSelectonemenu('frmFlujoDeclaracion:somSemestre', etiquetaSemestre);
+            if (anioOk && semestreOk) {
+                periodSelected = true;
+                progress(75);
+                safeStatus('✅ Semestre seleccionado');
+                await waitForPortal();
+                await sleep(800);
+            } else {
+                log.warn('⚠️ No se pudo seleccionar año/semestre en el wizard semestral.');
+            }
+        } else if (calendarInput) {
             log.debug('📅 Interfaz CALENDARIO detectada. Procediendo...');
 
             // ELITE INTERACTION: Asegurar que el calendario se abra sin cerrarlo si ya está abierto
@@ -4762,7 +4807,7 @@ async function ejecutarNavegacionDeclaracion(periodData) {
         }
 
         // FALLBACK: MODO CLÁSICO (Dropdowns) si falla el calendario O si el calendario falló en seleccionar
-        if (!periodSelected) {
+        if (!periodSelected && !esSemestral) {
             log.debug('🔍 Intentando Fallback: Interfaz Clásica (Dropdowns)...');
 
             const findClassicDropdown = async (labelMatch, idMatch) => {
@@ -4849,6 +4894,9 @@ async function ejecutarNavegacionDeclaracion(periodData) {
         }
 
         // VALIDACIÓN DE SEGURIDAD CON ASISTENCIA AL USUARIO
+        const periodoEsperado = esSemestral
+            ? `${semesterKey === 'S1' ? 'PRIMER' : 'SEGUNDO'} SEMESTRE ${year}`
+            : `${targetMonthName} ${year}`;
         if (!periodSelected) {
             log.error('🚫 El periodo no pudo ser configurado automáticamente.');
             safeStatus('🤝 Necesito tu ayuda: Selecciona el periodo manualmente');
@@ -4857,8 +4905,8 @@ async function ejecutarNavegacionDeclaracion(periodData) {
             if (window.sriAssistant) {
                 window.sriAssistant.showContextCard({
                     title: '🤝 Asistencia Requerida',
-                    subtitle: `${targetMonthName} ${year}`,
-                    message: `No pude seleccionar el periodo automáticamente.<br><br>Por favor:<br>1. Selecciona <b>${targetMonthName} ${year}</b> manualmente<br>2. Haz click en <b>"Siguiente"</b><br><br>El asistente continuará automáticamente.`,
+                    subtitle: periodoEsperado,
+                    message: `No pude seleccionar el periodo automáticamente.<br><br>Por favor:<br>1. Selecciona <b>${periodoEsperado}</b> manualmente<br>2. Haz click en <b>"Siguiente"</b><br><br>El asistente continuará automáticamente.`,
                     icon: '👆',
                     timeout: null,
                     actionText: '✅ ENTENDIDO',
